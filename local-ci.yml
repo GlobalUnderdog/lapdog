@@ -1,0 +1,12 @@
+timeout: 60
+checks:
+  - name: lint
+    command: pnpm lint
+  - name: typecheck
+    command: pnpm typecheck
+  - name: unit
+    command: vitest run
+    timeout: 300
+  - name: build
+    command: pnpm build
+    run_if_changed: ["src/**", "tests/**"]

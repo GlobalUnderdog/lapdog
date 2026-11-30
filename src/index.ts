@@ -1,0 +1,326 @@
+import { appendFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import process from "node:process";
+import { type Result, runCheck, terminateRunningChecks } from "./checks.js";
+import { type Options, parseArgs, validateOnly } from "./cli.js";
+import { type Check, loadChecks } from "./config.js";
+import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
+import { postPending, postResults, postStatus, statuses } from "./github.js";
+import { outcome, postingOutcome, shutdownPosts } from "./outcome.js";
+import { planRun } from "./plan.js";
+import {
+	command,
+	errorMessage,
+	git,
+	killInFlightCommands,
+	waitForInFlightCommands,
+} from "./proc.js";
+import { printCheckResults, printFailurePreviews } from "./report.js";
+import { type Event, start, step } from "./schedule.js";
+
+async function preflight(options: Options) {
+	const dirty = await git(["status", "--porcelain"]);
+	if (dirty) {
+		const files = dirty
+			.split("\n")
+			.map((line) => line.slice(3))
+			.join(", ");
+		throw new Error(
+			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then local-ci`,
+		);
+	}
+	const branch = await git(["branch", "--show-current"]);
+	let defaultBranch = "main";
+	try {
+		defaultBranch = (
+			await git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+		).replace("origin/", "");
+	} catch {
+		/* no remote HEAD */
+	}
+	if (branch === defaultBranch)
+		throw new Error(
+			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then local-ci`,
+		);
+	try {
+		await command(["gh", "auth", "token"]);
+	} catch {
+		throw new Error("error: no GitHub token; run gh auth login, then local-ci");
+	}
+	const config = await loadChecks();
+	const sha = await git(["rev-parse", "HEAD"]);
+	if (options.noPush) {
+		try {
+			await command(["gh", "api", `repos/${await repoSlug()}/commits/${sha}`]);
+		} catch {
+			throw new Error(
+				`error: ${sha.slice(0, 7)} is not on GitHub; run local-ci without --no-push`,
+			);
+		}
+	}
+	return { ...config, branch, defaultBranch, sha };
+}
+
+// Handlers are installed before preflight: that early handler just exits
+// 130 (nothing has run and nothing has been posted), killing any in-flight
+// git/gh child and waiting, bounded, for it to be gone so nothing
+// observable outlives the Run. The stateful handler below replaces it
+// after the push.
+const EARLY_EXIT_WAIT_MS = 3000;
+
+function installEarlySignalHandlers(): () => void {
+	let signaled = false;
+	const onSignal = () => {
+		// A second signal skips the wait and force-exits at once.
+		if (signaled) process.exit(130);
+		signaled = true;
+		void (async () => {
+			try {
+				const killed = killInFlightCommands();
+				await waitForInFlightCommands(killed, EARLY_EXIT_WAIT_MS);
+			} finally {
+				process.exit(130);
+			}
+		})();
+	};
+	process.on("SIGINT", onSignal);
+	process.on("SIGTERM", onSignal);
+	return () => {
+		process.off("SIGINT", onSignal);
+		process.off("SIGTERM", onSignal);
+	};
+}
+
+// Test seam: records the handler-swap order, so a test can prove the
+// stateful handler is installed before the early one is removed and no
+// stretch runs on Node's default signal behavior.
+function recordSwap(step: string): void {
+	const log = process.env.LOCAL_CI_SWAP_LOG;
+	if (!log) return;
+	try {
+		appendFileSync(log, `${step}\n`);
+	} catch {
+		/* test-only log */
+	}
+}
+
+// All shutdown posts share one global budget, so a Run with many Checks
+// cannot spend one per-post timeout per blocked post before exiting 130.
+const SHUTDOWN_BUDGET_MS = 10_000;
+
+// Signal contract: the first SIGINT/SIGTERM stops the scheduler — no
+// un-started Check begins — waits for the in-flight pending post (so it
+// cannot land after the status that replaces it), kills the running Checks
+// (SIGTERM, then SIGKILL, awaited), and gives every Check that posted
+// pending either its final result (if it completed) or error/interrupted,
+// then exits 130. A signal while results post lets the in-flight posts
+// finish (they are final) and exits 130 without extra error posts. A second
+// signal force-exits 130 at once, skipping the remaining best-effort posts.
+// Handlers stay installed until exit.
+type RunState = {
+	phase: "running" | "posting" | "done";
+	interrupted: boolean;
+	toRun: Check[];
+	results: Map<string, Result>;
+	pendingPosted: Set<string>;
+	pendingDone: Promise<void>;
+	stopScheduling?: () => void;
+	sha: string;
+};
+
+async function postShutdownStatuses(
+	state: RunState,
+	completed: Map<string, Result>,
+	deadline: number,
+): Promise<void> {
+	for (const post of shutdownPosts(
+		state.toRun,
+		completed,
+		state.pendingPosted,
+	)) {
+		const remaining = deadline - Date.now();
+		if (remaining <= 0) return;
+		await postStatus(post, state.sha, remaining);
+	}
+}
+
+function installSignalHandlers(state: RunState) {
+	const onSignal = () => {
+		// A second signal force-exits at once: the in-flight gh call is
+		// killed (so it cannot apply a status after the exit) and the
+		// remaining best-effort posts are skipped.
+		if (state.interrupted) {
+			killInFlightCommands();
+			process.exit(130);
+		}
+		state.interrupted = true;
+		if (state.phase === "running") {
+			state.stopScheduling?.();
+			// What finished before the signal: results recorded later belong
+			// to Checks the shutdown killed, which read as interrupted.
+			const completed = new Map(state.results);
+			const deadline = Date.now() + SHUTDOWN_BUDGET_MS;
+			void (async () => {
+				try {
+					// Serialize with pending posting: the in-flight pending
+					// post settles before any status that replaces it.
+					await state.pendingDone;
+					await terminateRunningChecks();
+					await postShutdownStatuses(state, completed, deadline);
+				} finally {
+					killInFlightCommands();
+					process.exit(130);
+				}
+			})();
+			return;
+		}
+		if (state.phase === "posting") return; // main() exits 130 after posting
+		killInFlightCommands();
+		process.exit(130);
+	};
+	process.on("SIGINT", onSignal);
+	process.on("SIGTERM", onSignal);
+}
+
+function runScheduled(
+	run: Check[],
+	state: RunState,
+	jobs: number,
+	root: string,
+): Promise<{ results: Result[]; announceFailures: number }> {
+	return new Promise((resolve, reject) => {
+		let transition = start(run, jobs);
+		let announceFailures = 0;
+		const blocked: Result[] = [];
+		const dispatch = (event: Event) => {
+			if (transition.done) return;
+			transition = step(transition.state, event);
+			execute();
+		};
+		const execute = () => {
+			for (const command of transition.commands) {
+				const { check } = command;
+				switch (command.type) {
+					case "announce": {
+						const post = postPending(check, state.sha).then((posted) => {
+							if (posted) state.pendingPosted.add(`local-ci/${check.name}`);
+							else announceFailures += 1;
+						});
+						state.pendingDone = post;
+						void post
+							.then(() => dispatch({ type: "announced", name: check.name }))
+							.catch(reject);
+						break;
+					}
+					case "start":
+						void runCheck(check, root, state.sha)
+							.then((result) => {
+								state.results.set(check.name, result);
+								dispatch({
+									type: "finished",
+									name: check.name,
+									passed: result.status === "passed",
+								});
+							})
+							.catch(reject);
+						break;
+					case "block":
+						blocked.push({
+							check,
+							status: "blocked",
+							duration: 0,
+							blockedOn: command.on,
+						});
+						break;
+				}
+			}
+			if (transition.done) {
+				delete state.stopScheduling;
+				resolve({
+					results: [...state.results.values(), ...blocked],
+					announceFailures,
+				});
+			}
+		};
+		state.stopScheduling = () => dispatch({ type: "interrupted" });
+		execute();
+	});
+}
+
+export async function main() {
+	try {
+		const options = parseArgs(process.argv.slice(2));
+		const stopEarlySignals = installEarlySignalHandlers();
+		const info = await preflight(options);
+		validateOnly(options, info.checks);
+		await push(info.branch, options.noPush, info.sha);
+		// The stateful handler is installed before the early one is removed,
+		// so no stretch — now or after future edits — runs on Node's default
+		// signal behavior.
+		const state: RunState = {
+			phase: "running",
+			interrupted: false,
+			toRun: [],
+			results: new Map(),
+			pendingPosted: new Set(),
+			pendingDone: Promise.resolve(),
+			sha: info.sha,
+		};
+		installSignalHandlers(state);
+		recordSwap("stateful-installed");
+		recordSwap("early-removed");
+		stopEarlySignals();
+		const passed = await statuses(info.sha);
+		const changed = await changedFiles(info.defaultBranch);
+		const plan = planRun(info.checks, {
+			only: options.only,
+			force: options.force,
+			passed,
+			changed,
+		});
+		state.toRun = plan.run;
+		const gitDir = await resolveGitDir();
+		const logDir = join(gitDir, "local-ci", "logs", info.sha.slice(0, 7));
+		await mkdir(logDir, { recursive: true });
+		if (state.interrupted) return;
+		const { results: ran, announceFailures } = await runScheduled(
+			plan.run,
+			state,
+			options.jobs ?? Number.POSITIVE_INFINITY,
+			process.cwd(),
+		);
+		if (state.interrupted) return; // the signal handler posts and exits 130
+		state.phase = "posting";
+		const result = outcome(plan, ran, info.sha);
+		for (const log of result.logs) {
+			await writeFile(join(logDir, `${log.check.name}.log`), log.log ?? "");
+		}
+		let exitCode = result.exitCode;
+		if (result.message !== undefined) {
+			console.log(result.message);
+		} else {
+			printCheckResults(result.results, result.width);
+			printFailurePreviews(result.logs, info.sha);
+			const posting = await postResults(result.posts, info.sha);
+			const summary = postingOutcome(result, info.sha, {
+				posted: posting.posted,
+				pendingFailures: announceFailures,
+				finalFailures: posting.failures,
+			});
+			if (summary.message !== undefined) console.log(summary.message);
+			exitCode = summary.exitCode;
+		}
+		state.phase = "done";
+		if (state.interrupted) process.exit(130);
+		process.exitCode = exitCode;
+	} catch (error) {
+		if (errorMessage(error) !== "ARGUMENT_ERROR") {
+			console.error(errorMessage(error));
+			process.exitCode = 1;
+		}
+	}
+}
+
+export { runCheck } from "./checks.js";
+export { resolveGitDir } from "./git.js";
