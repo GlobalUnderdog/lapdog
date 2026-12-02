@@ -51,5 +51,6 @@ An invalid file exits 1 with one line per problem, each naming the fix.
 - **It pushes.** It pushes the current branch (never with force) and refuses to run on the default branch. Start on a feature branch: `git switch -c <branch>`.
 - **It posts with your `gh` login.** Run `gh auth login` once on the machine.
 - **Same commit, same results.** Checks that already passed on this SHA are skipped. Commit a fix to rerun; `--force` reruns a passed Check only to rule out a flaky pass.
+- **A killed Run leaves `running…`.** SIGKILL (tool aborts send it), a crash, or power loss cannot post `interrupted`, so the Check stays pending on GitHub. Run `local-ci` again: a pending Check is not a passed one, so it reruns. Never post Commit Statuses by hand.
 
 Run `local-ci --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/GlobalUnderdog/local-ci/blob/main/docs/context/usage.md).

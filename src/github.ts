@@ -3,7 +3,11 @@ import { repoSlug } from "./git.js";
 import type { StatusPost } from "./outcome.js";
 import { command } from "./proc.js";
 
-type CommitStatus = { state: "success"; context: string };
+export type CommitStatus = {
+	state: "pending" | "success" | "failure" | "error";
+	context: string;
+	description: string;
+};
 
 // Every Commit Status post is bounded, so a hung gh call cannot block the
 // exit an interrupt already requested.
@@ -13,10 +17,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isSuccessStatus(value: unknown): value is CommitStatus {
+function isCommitStatus(value: unknown): value is CommitStatus {
 	return (
 		isRecord(value) &&
-		value.state === "success" &&
+		(value.state === "pending" ||
+			value.state === "success" ||
+			value.state === "failure" ||
+			value.state === "error") &&
 		typeof value.context === "string"
 	);
 }
@@ -24,7 +31,9 @@ function isSuccessStatus(value: unknown): value is CommitStatus {
 // Latest state per local-ci/* context, as GitHub reports on the combined
 // status endpoint. The top-level state is ignored: GitHub computes it over
 // every tool's contexts, not just local-ci's.
-export async function statuses(sha: string): Promise<Set<string>> {
+export async function statuses(
+	sha: string,
+): Promise<Map<string, Pick<CommitStatus, "state" | "description">>> {
 	try {
 		const response = await command([
 			"gh",
@@ -33,15 +42,22 @@ export async function statuses(sha: string): Promise<Set<string>> {
 		]);
 		const combined: unknown = JSON.parse(response.stdout);
 		if (!isRecord(combined) || !Array.isArray(combined.statuses))
-			return new Set();
-		return new Set(
-			combined.statuses
-				.filter(isSuccessStatus)
-				.map((status) => status.context)
-				.filter((context) => context.startsWith("local-ci/")),
-		);
+			return new Map();
+		const latest = new Map<
+			string,
+			Pick<CommitStatus, "state" | "description">
+		>();
+		for (const status of combined.statuses) {
+			if (isCommitStatus(status) && status.context.startsWith("local-ci/"))
+				latest.set(status.context, {
+					state: status.state,
+					description:
+						typeof status.description === "string" ? status.description : "",
+				});
+		}
+		return latest;
 	} catch {
-		return new Set();
+		return new Map();
 	}
 }
 

@@ -86,9 +86,11 @@ function installEarlySignalHandlers(): () => void {
 	};
 	process.on("SIGINT", onSignal);
 	process.on("SIGTERM", onSignal);
+	process.on("SIGHUP", onSignal);
 	return () => {
 		process.off("SIGINT", onSignal);
 		process.off("SIGTERM", onSignal);
+		process.off("SIGHUP", onSignal);
 	};
 }
 
@@ -181,6 +183,7 @@ function installSignalHandlers(state: RunState) {
 	};
 	process.on("SIGINT", onSignal);
 	process.on("SIGTERM", onSignal);
+	process.on("SIGHUP", onSignal);
 }
 
 function runScheduled(
@@ -249,6 +252,7 @@ function runScheduled(
 }
 
 export async function main() {
+	let state: RunState | undefined;
 	try {
 		const options = parseArgs(process.argv.slice(2));
 		const stopEarlySignals = installEarlySignalHandlers();
@@ -258,7 +262,7 @@ export async function main() {
 		// The stateful handler is installed before the early one is removed,
 		// so no stretch — now or after future edits — runs on Node's default
 		// signal behavior.
-		const state: RunState = {
+		state = {
 			phase: "running",
 			interrupted: false,
 			toRun: [],
@@ -271,15 +275,26 @@ export async function main() {
 		recordSwap("stateful-installed");
 		recordSwap("early-removed");
 		stopEarlySignals();
-		const passed = await statuses(info.sha);
+		const latestStatuses = await statuses(info.sha);
 		const changed = await changedFiles(info.defaultBranch);
 		const plan = planRun(info.checks, {
 			only: options.only,
 			force: options.force,
-			passed,
+			passed: new Set(
+				[...latestStatuses].flatMap(([context, status]) =>
+					status.state === "success" ? [context] : [],
+				),
+			),
 			changed,
 		});
 		state.toRun = plan.run;
+		for (const check of plan.run) {
+			const status = latestStatuses.get(`local-ci/${check.name}`);
+			if (status?.state === "pending" || status?.state === "error")
+				console.error(
+					`${check.name}  latest status on GitHub is ${status.state} (${status.description}); running it again`,
+				);
+		}
 		const gitDir = await resolveGitDir();
 		const logDir = join(gitDir, "local-ci", "logs", info.sha.slice(0, 7));
 		await mkdir(logDir, { recursive: true });
@@ -303,6 +318,7 @@ export async function main() {
 			printCheckResults(result.results, result.width);
 			printFailurePreviews(result.logs, info.sha);
 			const posting = await postResults(result.posts, info.sha);
+			state.phase = "done";
 			const summary = postingOutcome(result, info.sha, {
 				posted: posting.posted,
 				pendingFailures: announceFailures,
@@ -311,13 +327,20 @@ export async function main() {
 			if (summary.message !== undefined) console.log(summary.message);
 			exitCode = summary.exitCode;
 		}
-		state.phase = "done";
 		if (state.interrupted) process.exit(130);
 		process.exitCode = exitCode;
 	} catch (error) {
 		if (errorMessage(error) !== "ARGUMENT_ERROR") {
 			console.error(errorMessage(error));
 			process.exitCode = 1;
+		}
+	} finally {
+		if (state && !state.interrupted && state.phase !== "done") {
+			await postShutdownStatuses(
+				state,
+				state.results,
+				Date.now() + SHUTDOWN_BUDGET_MS,
+			);
 		}
 	}
 }

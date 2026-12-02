@@ -224,7 +224,7 @@ feature/login already up to date on origin (3f9c2ab)
 
 ## Interrupting a Run
 
-Ctrl-C (SIGINT) or SIGTERM kills the running Checks and posts an `error` Commit Status with description `interrupted` for each unfinished Check whose pending status was posted. Completed Checks receive their final result. A signal during final posting lets those posts finish. In each case the Runner exits 130.
+Ctrl-C (SIGINT), SIGTERM, or SIGHUP kills the running Checks and posts an `error` Commit Status with description `interrupted` for each unfinished Check whose pending status was posted. Completed Checks receive their final result. A signal during final posting lets those posts finish. In each case the Runner exits 130. SIGKILL, a crash, or power loss cannot post `interrupted`, so a Check stays `running…` on GitHub; run `local-ci` again to rerun it. Never post Commit Statuses by hand.
 
 See the [Run rules](run-rules.md) for the order in which selection, skips, dependencies, and status posts are applied.
 
@@ -257,12 +257,12 @@ No PR is needed. Commit Statuses attach to the commit and appear once a PR is op
 
 ## Exit codes
 
-| Code  | Meaning                                                                           |
-| ----- | --------------------------------------------------------------------------------- |
-| `0`   | Every Check passed, or was skipped as already passed.                             |
-| `1`   | A Check failed or was blocked, or the Run could not start. The output says which. |
-| `2`   | Unknown option or extra argument. Nothing ran.                                    |
-| `130` | Interrupted (SIGINT/SIGTERM); unfinished Checks posted `error`/`interrupted`.     |
+| Code  | Meaning                                                                              |
+| ----- | ------------------------------------------------------------------------------------ |
+| `0`   | Every Check passed, or was skipped as already passed.                                |
+| `1`   | A Check failed or was blocked, or the Run could not start. The output says which.    |
+| `2`   | Unknown option or extra argument. Nothing ran.                                       |
+| `130` | Interrupted (SIGINT/SIGTERM/SIGHUP); unfinished Checks posted `error`/`interrupted`. |
 
 ---
 
@@ -303,7 +303,7 @@ Exit codes:
   0    every Check passed or had already passed
   1    a Check failed or was blocked, or the Run could not start
   2    unknown option or argument
-  130  interrupted (Ctrl-C or SIGTERM): running Checks are killed and the
+  130  interrupted (Ctrl-C, SIGTERM, or SIGHUP): running Checks are killed and the
        unfinished ones post error/interrupted
 ```
 

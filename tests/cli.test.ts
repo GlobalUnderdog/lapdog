@@ -500,6 +500,47 @@ exec ${REAL_GIT} "$@"
 		expect(api).not.toContain("/statuses/");
 	});
 
+	test("TASK#4: reports pending and error statuses before rerunning Checks", async () => {
+		const repo = await makeRepo(`checks:
+  - name: a
+    command: echo a
+  - name: b
+    command: echo b
+  - name: c
+    command: exit 3
+  - name: d
+    command: echo d
+`);
+		const postLog = join(
+			await mkdtemp(join(tmpdir(), "local-ci-task4-")),
+			"posts.log",
+		);
+		const result = runCli(repo, [], {
+			GH_STATUSES:
+				'[{"state":"pending","context":"local-ci/a","description":"running…"},{"state":"error","context":"local-ci/b","description":"interrupted"},{"state":"failure","context":"local-ci/c","description":"failed"},{"state":"success","context":"local-ci/d","description":"passed"}]',
+			GH_POST_LOG: postLog,
+		});
+		expect(result.status).toBe(1);
+		expect(
+			result.stderr
+				.split("\n")
+				.filter((line) => line.includes("latest status on GitHub")),
+		).toEqual([
+			"a  latest status on GitHub is pending (running…); running it again",
+			"b  latest status on GitHub is error (interrupted); running it again",
+		]);
+		expect(result.stdout).not.toContain("latest status on GitHub");
+		expect(result.stdout).toContain("d  skipped  already passed");
+		const posts = await readFile(postLog, "utf8");
+		for (const name of ["a", "b", "c"]) {
+			expect(posts).toContain(`state=pending -f context=local-ci/${name}`);
+			expect(posts).toMatch(
+				new RegExp(`state=(success|failure) .*context=local-ci/${name}`),
+			);
+		}
+		expect(posts).not.toContain("local-ci/d");
+	});
+
 	test("MC-06: --only runs and posts only the named Checks plus their dependencies", async () => {
 		const config =
 			'checks:\n  - name: one\n    command: "echo ran-one >> $TRACE"\n  - name: two\n    command: "echo ran-two >> $TRACE"\n  - name: three\n    command: "echo ran-three >> $TRACE"\n';
@@ -806,6 +847,41 @@ exec ${REAL_GIT} "$@"
 		);
 	});
 
+	test("TASK#5: a log-write failure after Checks ran does not leave them pending", {
+		timeout: 30000,
+	}, async () => {
+		const repo = await makeRepo(`checks:
+  - name: instant
+    command: echo instant
+  - name: slow
+    command: "sleep 0.3"
+`);
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-task5-"));
+		const postLog = join(dir, "posts.log");
+		await mkdir(
+			join(
+				repo.dir,
+				".git",
+				"local-ci",
+				"logs",
+				repo.sha.slice(0, 7),
+				"slow.log",
+			),
+			{ recursive: true },
+		);
+		const result = runCli(repo, [], { GH_POST_LOG: postLog });
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("EISDIR");
+		const posts = await readFile(postLog, "utf8");
+		for (const name of ["instant", "slow"]) {
+			expect(posts).toContain(`state=pending -f context=local-ci/${name}`);
+			expect(
+				posts.match(new RegExp(`state=success .*context=local-ci/${name}`)),
+			).toHaveLength(1);
+		}
+		expect(posts).not.toContain("state=error");
+	});
+
 	test("MC-02: SIGTERM kills running Checks, posts error/interrupted for unfinished ones, and exits 130", {
 		timeout: 30000,
 	}, async () => {
@@ -889,6 +965,37 @@ exec ${REAL_GIT} "$@"
 				if (pgid === undefined) continue;
 				try {
 					process.kill(-pgid, "SIGKILL");
+				} catch {
+					/* already dead */
+				}
+			}
+			runner.child.kill("SIGKILL");
+		}
+	});
+
+	test("TASK#6: SIGHUP kills running Checks and posts interrupted statuses", {
+		timeout: 30000,
+	}, async () => {
+		const repo = await makeRepo(
+			'checks:\n  - name: slow\n    command: "echo $$ > $READY/slow.pid; sleep 30"\n',
+		);
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-task6-"));
+		const ready = join(dir, "ready");
+		await mkdir(ready);
+		const postLog = join(dir, "posts.log");
+		const runner = spawnCli(repo, [], { READY: ready, GH_POST_LOG: postLog });
+		try {
+			await waitUntil(async () => existsSync(join(ready, "slow.pid")));
+			runner.child.kill("SIGHUP");
+			expect(await runner.exited).toBe(130);
+			expect(await readFile(postLog, "utf8")).toContain(
+				"-f state=error -f context=local-ci/slow -f description=interrupted",
+			);
+		} finally {
+			const pid = Number(await readIfPresent(join(ready, "slow.pid")));
+			if (Number.isInteger(pid) && pid > 0) {
+				try {
+					process.kill(-pid, "SIGKILL");
 				} catch {
 					/* already dead */
 				}
