@@ -351,8 +351,12 @@ exec ${REAL_GIT} "$@"
 	test("runs checks in parallel by default, serializes with jobs 1, and preserves output order", {
 		timeout: 15000,
 	}, async () => {
-		const config =
-			'checks:\n  - name: slow\n    command: "sleep 1"\n  - name: fast\n    command: "sleep 1"\n';
+		const config = `checks:
+  - name: slow
+    command: "sleep 1"
+  - name: fast
+    command: "sleep 1"
+`;
 		const parallel = await makeRepo(config);
 		let started = Date.now();
 		let result = runCli(parallel);
@@ -970,7 +974,10 @@ exec ${REAL_GIT} "$@"
 		timeout: 30000,
 	}, async () => {
 		const repo = await makeRepo(
-			'checks:\n  - name: slow\n    command: "echo $$ > $READY/slow.pid; sleep 30"\n',
+			`checks:
+  - name: slow
+    command: "echo $$ > $READY/slow.pid; sleep 30"
+`,
 		);
 		const dir = await mkdtemp(join(tmpdir(), "local-ci-task6-"));
 		const ready = join(dir, "ready");
@@ -1070,8 +1077,12 @@ exec ${REAL_GIT} "$@"
 	test("an interrupt after one Check completed posts its result, not just interrupted statuses", {
 		timeout: 30000,
 	}, async () => {
-		const config =
-			'checks:\n  - name: quick\n    command: "echo quick-done >> $TRACE"\n  - name: slow\n    command: "echo $$ > $READY/slow.pid; sleep 9871"\n';
+		const config = `checks:
+  - name: quick
+    command: "echo quick-done >> $TRACE"
+  - name: slow
+    command: "echo $$ > $READY/slow.pid; sleep 9871"
+`;
 		const repo = await makeRepo(config);
 		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
 		const ready = join(dir, "ready");
