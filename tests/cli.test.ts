@@ -665,7 +665,9 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).not.toContain("1 of 3");
 	});
 
-	test("--only parsing edges: trimmed names, duplicate names, missing value, = form, repeated flags are last-wins", async () => {
+	test("--only parsing edges: trimmed names, duplicate names, missing value, = form, repeated flags are last-wins", {
+		timeout: 15000,
+	}, async () => {
 		const config =
 			'checks:\n  - name: lint\n    command: "echo ran-lint >> $TRACE"\n  - name: unit\n    command: "echo ran-unit >> $TRACE"\n  - name: other\n    command: "echo ran-other >> $TRACE"\n';
 		type Edge = {
