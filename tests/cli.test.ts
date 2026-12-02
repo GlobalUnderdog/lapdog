@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import dedent from "dedent";
 import { describe, expect, test } from "vitest";
 import { resolveGitDir } from "../src/index.ts";
 
@@ -352,12 +353,13 @@ exec ${REAL_GIT} "$@"
 	test("runs checks in parallel by default, serializes with jobs 1, and preserves output order", {
 		timeout: 15000,
 	}, async () => {
-		const config = `checks:
-  - name: slow
-    command: "sleep 1"
-  - name: fast
-    command: "sleep 1"
-`;
+		const config = dedent(`
+			checks:
+			  - name: slow
+			    command: "sleep 1"
+			  - name: fast
+			    command: "sleep 1"
+		`);
 		const parallel = await makeRepo(config);
 		let started = Date.now();
 		let result = runCli(parallel);
@@ -979,10 +981,11 @@ exec ${REAL_GIT} "$@"
 		timeout: 30000,
 	}, async () => {
 		const repo = await makeRepo(
-			`checks:
-  - name: slow
-    command: "echo $$ > $READY/slow.pid; sleep 30"
-`,
+			dedent(`
+			checks:
+			  - name: slow
+			    command: "echo $$ > $READY/slow.pid; sleep 30"
+		`),
 		);
 		const dir = await mkdtemp(join(tmpdir(), "local-ci-task6-"));
 		const ready = join(dir, "ready");
@@ -1082,12 +1085,13 @@ exec ${REAL_GIT} "$@"
 	test("an interrupt after one Check completed posts its result, not just interrupted statuses", {
 		timeout: 30000,
 	}, async () => {
-		const config = `checks:
-  - name: quick
-    command: "echo quick-done >> $TRACE"
-  - name: slow
-    command: "echo $$ > $READY/slow.pid; sleep 9871"
-`;
+		const config = dedent(`
+			checks:
+			  - name: quick
+			    command: "echo quick-done >> $TRACE"
+			  - name: slow
+			    command: "echo $$ > $READY/slow.pid; sleep 9871"
+		`);
 		const repo = await makeRepo(config);
 		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
 		const ready = join(dir, "ready");
