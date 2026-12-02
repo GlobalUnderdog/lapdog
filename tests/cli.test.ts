@@ -854,7 +854,8 @@ exec ${REAL_GIT} "$@"
   - name: slow
     command: "sleep 0.3"
 `);
-		const postLog = join(tmpdir(), "local-ci-task5-posts.log");
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-task5-"));
+		const postLog = join(dir, "posts.log");
 		await mkdir(
 			join(repo.dir, ".git", "local-ci/logs", repo.sha.slice(0, 7), "slow.log"),
 			{ recursive: true },
@@ -866,7 +867,9 @@ exec ${REAL_GIT} "$@"
 		for (const name of ["instant", "slow"]) {
 			expect(posts).toContain(`state=pending -f context=local-ci/${name}`);
 			expect(
-				posts.match(new RegExp(`state=success .*context=local-ci/${name}`)),
+				posts.match(
+					new RegExp(`state=success .*context=local-ci/${name}`, "g"),
+				),
 			).toHaveLength(1);
 		}
 		expect(posts).not.toContain("state=error");
