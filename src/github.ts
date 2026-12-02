@@ -24,13 +24,13 @@ function isCommitStatus(value: unknown): value is CommitStatus {
 			value.state === "success" ||
 			value.state === "failure" ||
 			value.state === "error") &&
-		typeof value.context === "string"
+		typeof value.context === "string" &&
+		value.context.startsWith("local-ci/")
 	);
 }
 
-// Latest state per local-ci/* context, as GitHub reports on the combined
-// status endpoint. The top-level state is ignored: GitHub computes it over
-// every tool's contexts, not just local-ci's.
+// Latest local-ci/* state per context; first entry wins, since GitHub lists
+// newest first. The top-level combined state is ignored.
 export async function statuses(
 	sha: string,
 ): Promise<Map<string, Pick<CommitStatus, "state" | "description">>> {
@@ -48,7 +48,7 @@ export async function statuses(
 			Pick<CommitStatus, "state" | "description">
 		>();
 		for (const status of combined.statuses) {
-			if (isCommitStatus(status) && status.context.startsWith("local-ci/"))
+			if (isCommitStatus(status) && !latest.has(status.context))
 				latest.set(status.context, {
 					state: status.state,
 					description:

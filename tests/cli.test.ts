@@ -511,13 +511,11 @@ exec ${REAL_GIT} "$@"
   - name: d
     command: echo d
 `);
-		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-task4-")),
-			"posts.log",
-		);
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-task4-"));
+		const postLog = join(dir, "posts.log");
 		const result = runCli(repo, [], {
 			GH_STATUSES:
-				'[{"state":"pending","context":"local-ci/a","description":"running…"},{"state":"error","context":"local-ci/b","description":"interrupted"},{"state":"failure","context":"local-ci/c","description":"failed"},{"state":"success","context":"local-ci/d","description":"passed"}]',
+				'[{"state":"pending","context":"local-ci/a","description":"running…"},{"state":"success","context":"local-ci/a","description":"passed"},{"state":"error","context":"local-ci/b","description":"interrupted"},{"state":"failure","context":"local-ci/c","description":"failed"},{"state":"success","context":"local-ci/d","description":"passed"}]',
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(1);
@@ -856,17 +854,9 @@ exec ${REAL_GIT} "$@"
   - name: slow
     command: "sleep 0.3"
 `);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-task5-"));
-		const postLog = join(dir, "posts.log");
+		const postLog = join(tmpdir(), "local-ci-task5-posts.log");
 		await mkdir(
-			join(
-				repo.dir,
-				".git",
-				"local-ci",
-				"logs",
-				repo.sha.slice(0, 7),
-				"slow.log",
-			),
+			join(repo.dir, ".git", "local-ci/logs", repo.sha.slice(0, 7), "slow.log"),
 			{ recursive: true },
 		);
 		const result = runCli(repo, [], { GH_POST_LOG: postLog });
