@@ -30,9 +30,6 @@ importers:
       commander:
         specifier: ^15.1.0
         version: 15.1.0
-      dedent:
-        specifier: ^1.7.2
-        version: 1.7.2
       husky:
         specifier: ^9.1.7
         version: 9.1.7
@@ -283,14 +280,6 @@ packages:
   commander@15.1.0:
     resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
     engines: {node: '>=22.12.0'}
-
-  dedent@1.7.2:
-    resolution: {integrity: sha512-WzMx3mW98SN+zn3hgemf4OzdmyNhhhKz5Ay0pUfQiMQ3e1g+xmTJWp/pKdwKVXhdSkAEGIIzqeuWrL3mV/AXbA==}
-    peerDependencies:
-      babel-plugin-macros: ^3.1.0
-    peerDependenciesMeta:
-      babel-plugin-macros:
-        optional: true
 
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
@@ -728,8 +717,6 @@ snapshots:
   chai@6.3.0: {}
 
   commander@15.1.0: {}
-
-  dedent@1.7.2: {}
 
   detect-libc@2.1.2: {}
 

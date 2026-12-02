@@ -41,7 +41,7 @@ export async function statuses(
 			`repos/${await repoSlug()}/commits/${sha}/status?per_page=100`,
 		]);
 		const combined: unknown = JSON.parse(response.stdout);
-		if (!isRecord(combined) || !Array.isArray(combined.statuses))
+		if (!(isRecord(combined) && Array.isArray(combined.statuses)))
 			return new Map();
 		const latest = new Map<
 			string,

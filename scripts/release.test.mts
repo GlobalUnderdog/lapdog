@@ -90,9 +90,14 @@ describe("buildProgram", () => {
 		};
 		const program = buildProgram(run);
 		for (const command of [program, ...program.commands] satisfies Command[]) {
-			command
-				.exitOverride()
-				.configureOutput({ writeErr: () => {}, writeOut: () => {} });
+			command.exitOverride().configureOutput({
+				writeErr: () => {
+					// Commander output is intentionally suppressed in this test.
+				},
+				writeOut: () => {
+					// Commander output is intentionally suppressed in this test.
+				},
+			});
 		}
 		program.parse(args, { from: "user" });
 		if (!seen) throw new Error("action did not run");

@@ -36,14 +36,14 @@ function expectCommands(
 }
 
 test("an empty Run is done immediately", () => {
-	const turn = start([], Infinity);
+	const turn = start([], Number.POSITIVE_INFINITY);
 
 	expectCommands(turn);
 	expect(turn.done).toBe(true);
 });
 
 test("independent Checks announce in config order and run in parallel by default", () => {
-	let turn = start(checks({ lint: [], build: [] }), Infinity);
+	let turn = start(checks({ lint: [], build: [] }), Number.POSITIVE_INFINITY);
 	expectCommands(turn, announce("lint"));
 
 	turn = step(turn.state, announced("lint"));
@@ -129,7 +129,7 @@ test("blocking names all failed direct dependencies in depends_on order and prop
 			lint: [],
 			test: [],
 		}),
-		Infinity,
+		Number.POSITIVE_INFINITY,
 	);
 
 	turn = step(turn.state, announced("build"));
@@ -170,7 +170,7 @@ test("a path-skipped Check stays skipped after its dependency fails", () => {
 		changed: ["src/main.ts"],
 	});
 
-	let turn = start(plan.run, Infinity);
+	let turn = start(plan.run, Number.POSITIVE_INFINITY);
 	expectCommands(turn, announce("build"));
 
 	turn = step(turn.state, announced("build"));
@@ -187,7 +187,7 @@ test("a path-skipped Check stays skipped after its dependency fails", () => {
 test("a Check that becomes ready during another pending post announces and starts once", () => {
 	let turn = start(
 		checks({ dependent: ["base"], base: [], later: [] }),
-		Infinity,
+		Number.POSITIVE_INFINITY,
 	);
 	expectCommands(turn, announce("base"));
 
@@ -214,7 +214,7 @@ test("a Check that becomes ready during another pending post announces and start
 test("an interruption stops starts and announcements even as work settles", () => {
 	let turn = start(
 		checks({ base: [], later: [], dependent: ["base"] }),
-		Infinity,
+		Number.POSITIVE_INFINITY,
 	);
 
 	turn = step(turn.state, announced("base"));
