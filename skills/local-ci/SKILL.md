@@ -52,4 +52,4 @@ An invalid file exits 1 with one line per problem, each naming the fix.
 - **It posts with your `gh` login.** Run `gh auth login` once on the machine.
 - **Same commit, same results.** Checks that already passed on this SHA are skipped. Commit a fix to rerun; `--force` reruns a passed Check only to rule out a flaky pass.
 
-Run `local-ci --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/tianhuil/local-ci/blob/main/docs/context/usage.md).
+Run `local-ci --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/GlobalUnderdog/local-ci/blob/main/docs/context/usage.md).
