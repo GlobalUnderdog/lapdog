@@ -1,18 +1,18 @@
 ---
 
 name: local-ci
-description: Runs a pull request's Checks on this machine with `local-ci` and posts each result to GitHub as a Commit Status. Use after committing on a PR branch in a repo with `local-ci.yml`, when a `local-ci/<check>` status failed, or when adding or changing a Check.
+description: Runs a pull request's Checks on this machine with `local-ci checks` and posts each result to GitHub as a Commit Status. Use after committing on a PR branch in a repo with `local-ci.yml`, when a `local-ci/<check>` status failed, or when adding or changing a Check.
 ---
 
 # local-ci
 
-`local-ci` pushes the current branch, runs every Check in `local-ci.yml`, and posts one Commit Status, `local-ci/<check>`, per Check to the pushed commit. It is installed as a dev dependency, so run it through the package manager: `pnpm exec local-ci` or `npx local-ci`.
+`local-ci checks` pushes the current branch, runs every Check in `local-ci.yml`, and posts one Commit Status, `local-ci/<check>`, per Check to the pushed commit. It is installed as a dev dependency, so run it through the package manager: `pnpm exec local-ci checks` or `npx local-ci checks`.
 
 ## Run after each commit
 
 ```sh
 git commit -am "Reject empty password"
-pnpm exec local-ci
+pnpm exec local-ci checks
 ```
 
 Exit 0 means every Check passed. Wait for the Run to finish: it exits once every Check has finished or hit its timeout.
@@ -21,11 +21,11 @@ Exit 0 means every Check passed. Wait for the Run to finish: it exits once every
 
 1. Read the failure preview on stdout, or the full log it names: `.git/local-ci/logs/<sha>/<check>.log`.
 2. Fix the code and commit. A new commit is a new SHA, so every Check runs again.
-3. Run `local-ci` again, or `local-ci --only <check>` to run that Check and the Checks it depends on.
+3. Run `local-ci checks` again, or `local-ci checks --only <check>` to run that Check and the Checks it depends on.
 
 ## Add or change a Check
 
-Edit `local-ci.yml` at the repository root, commit, and run `local-ci`:
+Edit `local-ci.yml` at the repository root, commit, and run `local-ci checks`:
 
 ```yaml
 timeout: 60 # seconds per Check; optional
@@ -51,5 +51,6 @@ An invalid file exits 1 with one line per problem, each naming the fix.
 - **It pushes.** It pushes the current branch (never with force) and refuses to run on the default branch. Start on a feature branch: `git switch -c <branch>`.
 - **It posts with your `gh` login.** Run `gh auth login` once on the machine.
 - **Same commit, same results.** Checks that already passed on this SHA are skipped. Commit a fix to rerun; `--force` reruns a passed Check only to rule out a flaky pass.
+- **A killed Run leaves `running…`.** SIGKILL (tool aborts send it), a crash, or power loss cannot post `interrupted`, so the Check stays pending on GitHub. Run `local-ci checks` again: a pending Check is not a passed one, so it reruns. Never post Commit Statuses by hand.
 
-Run `local-ci --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/tianhuil/local-ci/blob/main/docs/context/usage.md).
+Run `local-ci checks --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/GlobalUnderdog/local-ci/blob/main/docs/context/usage.md).

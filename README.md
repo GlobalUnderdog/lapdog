@@ -2,9 +2,9 @@
 
 # local-ci
 
-[![CI](https://github.com/tianhuil/local-ci/actions/workflows/ci.yml/badge.svg)](https://github.com/tianhuil/local-ci/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.3.0-blue)](https://github.com/tianhuil/local-ci/releases)
-[![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)](https://nodejs.org)
+[![CI](https://github.com/GlobalUnderdog/local-ci/actions/workflows/ci.yml/badge.svg)](https://github.com/GlobalUnderdog/local-ci/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/GlobalUnderdog/local-ci/releases)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.12-brightgreen)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 </div>
@@ -19,39 +19,39 @@ Works with any repository that uses GitHub pull requests.
 
 ## Install
 
-Requires [Node.js 18+](https://nodejs.org), `git`, and the [GitHub CLI](https://cli.github.com) logged in (`gh auth login` — the default scopes already allow Commit Statuses).
+Requires [Node.js 22.12+](https://nodejs.org) and Git. Running checks and publishing screenshot reports also requires an authenticated [GitHub CLI](https://cli.github.com).
 
 Add it as a dev dependency, so the version is pinned in the project next to its `local-ci.yml`, and install the `local-ci` skill, which teaches your coding agent when and how to run it:
 
 ```sh
 # pnpm
-pnpm add -D github:tianhuil/local-ci#v0.3.0
-pnpm dlx skills add tianhuil/local-ci --skill local-ci
+pnpm add -D github:GlobalUnderdog/local-ci#v1.0.0
+pnpm dlx skills add GlobalUnderdog/local-ci --skill local-ci
 
 # npm
-npm i -D github:tianhuil/local-ci#v0.3.0
-npx skills add tianhuil/local-ci --skill local-ci
+npm i -D github:GlobalUnderdog/local-ci#v1.0.0
+npx skills add GlobalUnderdog/local-ci --skill local-ci
 
 # bun
-bun add -D github:tianhuil/local-ci#v0.3.0
-bunx skills add tianhuil/local-ci --skill local-ci
+bun add -D github:GlobalUnderdog/local-ci#v1.0.0
+bunx skills add GlobalUnderdog/local-ci --skill local-ci
 ```
 
 ```sh
 $ pnpm exec local-ci --version   # or: npx local-ci, bunx local-ci
-0.3.0
+1.0.0
 ```
 
-For one-off runs use `npx github:tianhuil/local-ci#v0.3.0`, `pnpm dlx`, or `bunx`; pin a tag for repeatability, because `pnpm dlx` and `bunx` cache the moving `#release` ref.
+For one-off runs use `npx github:GlobalUnderdog/local-ci#v1.0.0`, `pnpm dlx`, or `bunx`; pin a tag for repeatability, because `pnpm dlx` and `bunx` cache the moving `#release` ref.
 
-`main` carries source only; installs come from the [`release`](https://github.com/tianhuil/local-ci/tree/release) branch and its tags.
+`main` carries source only; installs come from the [`release`](https://github.com/GlobalUnderdog/local-ci/tree/release) branch and its tags.
 
-## How it works
+## Run checks
 
-Commit, then run `local-ci` with no arguments:
+Commit, then run `local-ci checks`. Existing scripts can still invoke `local-ci` directly.
 
 ```console
-$ local-ci
+$ local-ci checks
 pushed feature/login to origin (3f9c2ab)
 lint       passed   4s
 typecheck  passed  11s
@@ -77,7 +77,7 @@ Each run: verify the working tree is clean, push the current branch, post a `pen
 Run a subset with `--only`; Checks you don't name are neither run nor posted, so their statuses from earlier Runs stand — but named Checks bring every Check they depend on:
 
 ```console
-$ local-ci --only unit
+$ local-ci checks --only unit
 pushed feature/login to origin (3f9c2ab)
 unit  passed   7s
 
@@ -114,10 +114,41 @@ Key design choices, one line each:
 - **Never force-pushes.** A rejected push is the Author's to resolve; nothing runs, nothing is posted.
 - **Idempotent.** A Check is skipped only when its latest `local-ci/<check>` status on the exact SHA is `success`; a pass that a later run replaced with a failure doesn't count, other tools' statuses are ignored, and `--force` re-runs everything.
 - **Dependency-aware.** `depends_on` orders Checks; a failed dependency blocks its dependents (`blocked  depends on <names>`), and a Check that must run reruns its dependencies even if they already passed.
-- **Interruptible.** SIGINT/SIGTERM kills the running Checks, posts `error`/`interrupted` for the unfinished ones, and exits 130; results already posting stand.
+- **Interruptible.** SIGINT/SIGTERM/SIGHUP kills the running Checks, posts `error`/`interrupted` for the unfinished ones, and exits 130; results already posting stand.
 - **Trust, not enforcement.** Any Author with write access can post any status — this is a team-trust tool, which is why `main` stays on cloud CI.
 
 Full behavior — every option, the error table, exit codes — is specified in the [usage contract](docs/context/usage.md); the reasoning behind the architecture is in the [context doc](docs/context/base.md) and [ADRs](docs/adr/).
+
+## Compare Storybook screenshots
+
+`local-ci screens` compares screenshots across committed Git revisions. Install Chromium once,
+then write a local Markdown report with before, after, and diff images.
+
+```sh
+pnpm exec local-ci screens --install-browser
+pnpm exec local-ci screens --dry-run --out ./visual-diff-report
+```
+
+Use `--with-deps` during browser installation if Linux system libraries are
+missing. The default comparison uses `HEAD` and its merge base with
+`origin/main`. Use `--base <ref>` and `--head <ref>` to choose revisions.
+The command builds each revision in a separate Git worktree. The build must
+produce a static Storybook with `index.json` and `iframe.html`.
+
+For a pnpm workspace with Storybook under `apps/web`:
+
+```sh
+pnpm exec local-ci screens --dry-run --out ./visual-diff-report \
+  --storybook-config apps/web/.storybook \
+  --storybook-output apps/web/dist/storybook \
+  --install-command 'pnpm install --frozen-lockfile' \
+  --build-command 'pnpm --dir apps/web build-storybook'
+```
+
+To publish, push your branch, open a pull request, and rerun without
+`--dry-run`. The command pushes images to the `visual-diffs` branch and
+creates or updates a PR comment. Pass `--pr <number>` to choose the pull
+request explicitly. Run `local-ci screens --help` for all options.
 
 ## Architecture
 

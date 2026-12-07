@@ -56,14 +56,14 @@ const CopySchema = z
     .string({ error: COPY_MESSAGE })
     .trim()
     .min(1, { error: COPY_MESSAGE })
-    .refine((path) => !path.startsWith("/") &&
-    !path.includes("\\") &&
-    !path.split("/").includes(".."), { error: COPY_MESSAGE })
+    .refine((path) => !(path.startsWith("/") ||
+    path.includes("\\") ||
+    path.split("/").includes("..")), { error: COPY_MESSAGE })
     .transform((path) => {
     const segments = path
         .split("/")
         .filter((segment) => segment !== "" && segment !== ".");
-    return segments.length ? segments.join("/") : ".";
+    return segments.length > 0 ? segments.join("/") : ".";
 });
 function unknownField(issue, valid) {
     const names = (issue.keys ?? []).map((key) => `"${String(key)}"`).join(", ");

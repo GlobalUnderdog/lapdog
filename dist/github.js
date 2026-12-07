@@ -6,14 +6,17 @@ const POST_TIMEOUT_MS = 10_000;
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function isSuccessStatus(value) {
+function isCommitStatus(value) {
     return (isRecord(value) &&
-        value.state === "success" &&
-        typeof value.context === "string");
+        (value.state === "pending" ||
+            value.state === "success" ||
+            value.state === "failure" ||
+            value.state === "error") &&
+        typeof value.context === "string" &&
+        value.context.startsWith("local-ci/"));
 }
-// Latest state per local-ci/* context, as GitHub reports on the combined
-// status endpoint. The top-level state is ignored: GitHub computes it over
-// every tool's contexts, not just local-ci's.
+// Latest local-ci/* state per context; first entry wins, since GitHub lists
+// newest first. The top-level combined state is ignored.
 export async function statuses(sha) {
     try {
         const response = await command([
@@ -22,15 +25,20 @@ export async function statuses(sha) {
             `repos/${await repoSlug()}/commits/${sha}/status?per_page=100`,
         ]);
         const combined = JSON.parse(response.stdout);
-        if (!isRecord(combined) || !Array.isArray(combined.statuses))
-            return new Set();
-        return new Set(combined.statuses
-            .filter(isSuccessStatus)
-            .map((status) => status.context)
-            .filter((context) => context.startsWith("local-ci/")));
+        if (!(isRecord(combined) && Array.isArray(combined.statuses)))
+            return new Map();
+        const latest = new Map();
+        for (const status of combined.statuses) {
+            if (isCommitStatus(status) && !latest.has(status.context))
+                latest.set(status.context, {
+                    state: status.state,
+                    description: typeof status.description === "string" ? status.description : "",
+                });
+        }
+        return latest;
     }
     catch {
-        return new Set();
+        return new Map();
     }
 }
 export function postPending(check, sha) {

@@ -1,4 +1,6 @@
 import { command, commandStderr, git } from "./proc.js";
+// Preserve the async wrapper's Promise behavior for callers.
+// biome-ignore lint/suspicious/useAwait: adding await would alter the returned Promise identity
 export async function resolveGitDir(cwd = process.cwd()) {
     return git(["rev-parse", "--path-format=absolute", "--git-dir"], cwd);
 }

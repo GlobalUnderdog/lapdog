@@ -15,9 +15,22 @@ function loadVersion(): string {
 	}
 }
 const VERSION = loadVersion();
-const HELP = `Usage: local-ci [options]\n\nPush the current branch, run every Check in local-ci.yml, and post one\nCommit Status (local-ci/<check>) per Check to the pushed commit on GitHub.\nEach Check posts pending ("running…") while it runs, then its final state.\nA Check with depends_on starts once its dependencies have passed; one whose\ndependency failed is blocked and reports what it depends on. A Check with
+export const ROOT_HELP = `Usage: local-ci <command> [options]
+
+Commands:
+  checks     Run local-ci.yml checks and post GitHub Commit Statuses
+  screens    Compare Storybook screenshots across Git revisions
+
+Options:
+  -h, --help       print this help
+  -V, --version    print the version
+
+Run local-ci <command> --help for command options.
+Omitting the command runs checks.
+`;
+const HELP = `Usage: local-ci checks [options]\n\nPush the current branch, run every Check in local-ci.yml, and post one\nCommit Status (local-ci/<check>) per Check to the pushed commit on GitHub.\nEach Check posts pending ("running…") while it runs, then its final state.\nA Check with depends_on starts once its dependencies have passed; one whose\ndependency failed is blocked and reports what it depends on. A Check with
 run_if_changed runs only when changed files match its GitHub Actions-style globs;
-use ! patterns for exclusions. Prints one line\nper Check in local-ci.yml list order; logs go to .git/local-ci/logs/<sha>/.\n\nOptions:\n  --force          run every Check, even ones that already passed on this\n                   commit (default: skip them; path filters still apply)\n  --only <names>   run only the named Checks plus what they depend on,\n                   comma-separated; the rest keep their Commit Statuses\n                   from earlier Runs\n  --no-push        don't push; HEAD must already be on GitHub (default: push)\n  -j, --jobs <N>   run up to N Checks at once (default: all Checks at once)\n  -V, --version    print the version\n  -h, --help       print this help\n\nExamples:\n  local-ci                 run after each commit\n  local-ci --force         re-run everything, e.g. to rule out a flaky pass\n  local-ci --only unit     run one Check, e.g. after fixing a failure\n  local-ci --no-push       the commit was already pushed some other way\n  local-ci --jobs 1        run Checks one at a time, e.g. if they conflict\n\nExit codes:\n  0    every Check passed or had already passed\n  1    a Check failed or was blocked, or the Run could not start\n  2    unknown option or argument\n  130  interrupted (Ctrl-C or SIGTERM): running Checks are killed and the\n       unfinished ones post error/interrupted\n`;
+use ! patterns for exclusions. Prints one line\nper Check in local-ci.yml list order; logs go to .git/local-ci/logs/<sha>/.\n\nOptions:\n  --force          run every Check, even ones that already passed on this\n                   commit (default: skip them; path filters still apply)\n  --only <names>   run only the named Checks plus what they depend on,\n                   comma-separated; the rest keep their Commit Statuses\n                   from earlier Runs\n  --no-push        don't push; HEAD must already be on GitHub (default: push)\n  -j, --jobs <N>   run up to N Checks at once (default: all Checks at once)\n  -V, --version    print the version\n  -h, --help       print this help\n\nExamples:\n  local-ci checks              run after each commit\n  local-ci checks --force      re-run everything, e.g. to rule out a flaky pass\n  local-ci checks --only unit  run one Check, e.g. after fixing a failure\n  local-ci checks --no-push    the commit was already pushed some other way\n  local-ci checks --jobs 1     run Checks one at a time, e.g. if they conflict\n\nExit codes:\n  0    every Check passed or had already passed\n  1    a Check failed or was blocked, or the Run could not start\n  2    unknown option or argument\n  130  interrupted (Ctrl-C, SIGTERM, or SIGHUP): running Checks are killed and the\n       unfinished ones post error/interrupted\n`;
 export type Options = {
 	force: boolean;
 	noPush: boolean;
@@ -35,7 +48,7 @@ export function parseArgs(argv: string[]): Options {
 		} else if (arg === "--no-push") options.noPush = true;
 		else if (arg === "-j" || arg === "--jobs") {
 			const value = argv[++i];
-			if (!value || !/^\d+$/.test(value) || Number(value) < 1) {
+			if (!(value && /^\d+$/.test(value)) || Number(value) < 1) {
 				console.error(
 					`error: invalid value "${value ?? ""}" for --jobs; use a positive integer, such as --jobs 4`,
 				);
@@ -57,7 +70,7 @@ export function parseArgs(argv: string[]): Options {
 			throw new Error("ARGUMENT_ERROR");
 		} else {
 			console.error(
-				`error: unexpected argument "${arg}"; local-ci takes no arguments`,
+				`error: unexpected argument "${arg}"; local-ci checks takes no positional arguments`,
 			);
 			process.exitCode = 2;
 			throw new Error("ARGUMENT_ERROR");

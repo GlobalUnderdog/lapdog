@@ -1,12 +1,12 @@
 {
 	"name": "local-ci",
-	"version": "0.3.0",
+	"version": "1.0.0",
 	"private": true,
 	"license": "MIT",
 	"type": "module",
 	"packageManager": "pnpm@10.15.0",
 	"engines": {
-		"node": ">=18"
+		"node": ">=22.12"
 	},
 	"bin": {
 		"local-ci": "bin/local-ci.js"
@@ -24,7 +24,12 @@
 		"verify": "pnpm lint && pnpm typecheck && pnpm build && vitest run"
 	},
 	"dependencies": {
+		"commander": "^15.1.0",
 		"picomatch": "^4.0.7",
+		"pixelmatch": "^7.1.0",
+		"playwright": "^1.57.0",
+		"pngjs": "^7.0.0",
+		"sirv": "^3.0.0",
 		"yaml": "^2.6.1",
 		"zod": "^4.6.7"
 	},
@@ -32,7 +37,8 @@
 		"@biomejs/biome": "^2.6.8",
 		"@types/node": "^24.19.2",
 		"@types/picomatch": "^4.0.3",
-		"commander": "^15.1.0",
+		"@types/pngjs": "^6.0.5",
+		"dedent": "^1.7.2",
 		"husky": "^9.1.7",
 		"lint-staged": "^17.6.2",
 		"typescript": "^5.7.2",

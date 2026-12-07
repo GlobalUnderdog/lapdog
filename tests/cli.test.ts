@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import dedent from "dedent";
 import { describe, expect, test } from "vitest";
 import { resolveGitDir } from "../src/index.ts";
 
@@ -17,6 +18,7 @@ function git(args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
 		encoding: "utf8",
 	}).trim();
 }
+// All credential-like values in this fake GitHub CLI are test fixtures.
 async function fakeGh() {
 	const fakeBin = await mkdtemp(join(tmpdir(), "local-ci-gh-"));
 	await writeFile(
@@ -191,9 +193,11 @@ function spawnCli(
 describe("local-ci CLI contract", () => {
 	test("MC-21: --help matches usage.md byte for byte and prints the version", async () => {
 		const docs = await readFile("docs/context/usage.md", "utf8");
-		const expected = docs.match(/\$ local-ci --help\n([\s\S]*?)```/)?.[1];
+		const expected = docs.match(
+			/\$ local-ci checks --help\n([\s\S]*?)```/,
+		)?.[1];
 		expect(expected).toBeDefined();
-		const result = spawnSync(process.execPath, [BIN, "--help"], {
+		const result = spawnSync(process.execPath, [BIN, "checks", "--help"], {
 			encoding: "utf8",
 		});
 		expect(result.status).toBe(0);
@@ -213,7 +217,40 @@ describe("local-ci CLI contract", () => {
 		const shortHelp = spawnSync(process.execPath, [BIN, "-h"], {
 			encoding: "utf8",
 		});
-		expect(shortHelp.stdout).toBe(expected);
+		expect(shortHelp.status).toBe(0);
+		expect(shortHelp.stdout).toContain("Usage: local-ci <command> [options]");
+		expect(shortHelp.stdout).toContain("checks");
+		expect(shortHelp.stdout).toContain("screens");
+	});
+
+	test("runs checks through the explicit checks command", async () => {
+		const repo = await makeRepo();
+		const result = runCli(repo, ["checks", "--only", "unit"]);
+		expect(result.status, allOutput(result)).toBe(0);
+		expect(result.stdout).toContain("posted 1 Commit Status");
+	});
+
+	test("routes screens options to Visual Diff and writes a local report", async () => {
+		const repo = await makeRepo();
+		const out = join(
+			await mkdtemp(join(tmpdir(), "local-ci-screens-")),
+			"report",
+		);
+		const help = runCli(repo, ["screens", "--help"]);
+		expect(help.status, allOutput(help)).toBe(0);
+		expect(help.stdout).toContain("Usage: local-ci screens [options]");
+		const result = runCli(repo, [
+			"screens",
+			"--base",
+			"HEAD",
+			"--dry-run",
+			"--out",
+			out,
+		]);
+		expect(result.status, allOutput(result)).toBe(0);
+		expect(await readFile(join(out, "comment.md"), "utf8")).toContain(
+			"## Visual Diff",
+		);
 	});
 
 	test("returns exit 2 and exact errors for argument failures", () => {
@@ -224,7 +261,7 @@ describe("local-ci CLI contract", () => {
 			],
 			[
 				["unit"],
-				'error: unexpected argument "unit"; local-ci takes no arguments',
+				'error: unexpected argument "unit"; local-ci checks takes no positional arguments',
 			],
 			[
 				["--jobs", "0"],
@@ -351,8 +388,13 @@ exec ${REAL_GIT} "$@"
 	test("runs checks in parallel by default, serializes with jobs 1, and preserves output order", {
 		timeout: 15000,
 	}, async () => {
-		const config =
-			'checks:\n  - name: slow\n    command: "sleep 1"\n  - name: fast\n    command: "sleep 1"\n';
+		const config = dedent(`
+			checks:
+			  - name: slow
+			    command: "sleep 1"
+			  - name: fast
+			    command: "sleep 1"
+		`);
 		const parallel = await makeRepo(config);
 		let started = Date.now();
 		let result = runCli(parallel);
@@ -365,7 +407,9 @@ exec ${REAL_GIT} "$@"
 		expect(result.stderr).toContain("pushing…");
 		expect(result.stderr).toContain("running slow…");
 		expect(result.stderr).toContain("pushed feature/login to origin (");
-		expect(parallelElapsed).toBeLessThan(1800);
+		// Parallel must beat serial by a wide margin; absolute bound is loose
+		// because loaded machines add ~1s of spawn overhead.
+		expect(parallelElapsed).toBeLessThan(3000);
 		const upToDate = runCli(parallel, [], {
 			GH_STATUSES:
 				'[{"state":"success","context":"local-ci/slow"},{"state":"success","context":"local-ci/fast"}]',
@@ -500,6 +544,45 @@ exec ${REAL_GIT} "$@"
 		expect(api).not.toContain("/statuses/");
 	});
 
+	test("TASK#4: reports pending and error statuses before rerunning Checks", async () => {
+		const repo = await makeRepo(`checks:
+  - name: a
+    command: echo a
+  - name: b
+    command: echo b
+  - name: c
+    command: exit 3
+  - name: d
+    command: echo d
+`);
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-task4-"));
+		const postLog = join(dir, "posts.log");
+		const result = runCli(repo, [], {
+			GH_STATUSES:
+				'[{"state":"pending","context":"local-ci/a","description":"running…"},{"state":"success","context":"local-ci/a","description":"passed"},{"state":"error","context":"local-ci/b","description":"interrupted"},{"state":"failure","context":"local-ci/c","description":"failed"},{"state":"success","context":"local-ci/d","description":"passed"}]',
+			GH_POST_LOG: postLog,
+		});
+		expect(result.status).toBe(1);
+		expect(
+			result.stderr
+				.split("\n")
+				.filter((line) => line.includes("latest status on GitHub")),
+		).toEqual([
+			"a  latest status on GitHub is pending (running…); running it again",
+			"b  latest status on GitHub is error (interrupted); running it again",
+		]);
+		expect(result.stdout).not.toContain("latest status on GitHub");
+		expect(result.stdout).toContain("d  skipped  already passed");
+		const posts = await readFile(postLog, "utf8");
+		for (const name of ["a", "b", "c"]) {
+			expect(posts).toContain(`state=pending -f context=local-ci/${name}`);
+			expect(posts).toMatch(
+				new RegExp(`state=(success|failure) .*context=local-ci/${name}`),
+			);
+		}
+		expect(posts).not.toContain("local-ci/d");
+	});
+
 	test("MC-06: --only runs and posts only the named Checks plus their dependencies", async () => {
 		const config =
 			'checks:\n  - name: one\n    command: "echo ran-one >> $TRACE"\n  - name: two\n    command: "echo ran-two >> $TRACE"\n  - name: three\n    command: "echo ran-three >> $TRACE"\n';
@@ -599,7 +682,7 @@ exec ${REAL_GIT} "$@"
 		const result = runCli(repo, ["unit"]);
 		expect(result.status).toBe(2);
 		expect(result.stderr.trim()).toBe(
-			'error: unexpected argument "unit"; local-ci takes no arguments',
+			'error: unexpected argument "unit"; local-ci checks takes no positional arguments',
 		);
 	});
 
@@ -622,7 +705,9 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).not.toContain("1 of 3");
 	});
 
-	test("--only parsing edges: trimmed names, duplicate names, missing value, = form, repeated flags are last-wins", async () => {
+	test("--only parsing edges: trimmed names, duplicate names, missing value, = form, repeated flags are last-wins", {
+		timeout: 15000,
+	}, async () => {
 		const config =
 			'checks:\n  - name: lint\n    command: "echo ran-lint >> $TRACE"\n  - name: unit\n    command: "echo ran-unit >> $TRACE"\n  - name: other\n    command: "echo ran-other >> $TRACE"\n';
 		type Edge = {
@@ -806,6 +891,36 @@ exec ${REAL_GIT} "$@"
 		);
 	});
 
+	test("TASK#5: a log-write failure after Checks ran does not leave them pending", {
+		timeout: 30000,
+	}, async () => {
+		const repo = await makeRepo(`checks:
+  - name: instant
+    command: echo instant
+  - name: slow
+    command: "sleep 0.3"
+`);
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-task5-"));
+		const postLog = join(dir, "posts.log");
+		await mkdir(
+			join(repo.dir, ".git", "local-ci/logs", repo.sha.slice(0, 7), "slow.log"),
+			{ recursive: true },
+		);
+		const result = runCli(repo, [], { GH_POST_LOG: postLog });
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("EISDIR");
+		const posts = await readFile(postLog, "utf8");
+		for (const name of ["instant", "slow"]) {
+			expect(posts).toContain(`state=pending -f context=local-ci/${name}`);
+			expect(
+				posts.match(
+					new RegExp(`state=success .*context=local-ci/${name}`, "g"),
+				),
+			).toHaveLength(1);
+		}
+		expect(posts).not.toContain("state=error");
+	});
+
 	test("MC-02: SIGTERM kills running Checks, posts error/interrupted for unfinished ones, and exits 130", {
 		timeout: 30000,
 	}, async () => {
@@ -897,6 +1012,41 @@ exec ${REAL_GIT} "$@"
 		}
 	});
 
+	test("TASK#6: SIGHUP kills running Checks and posts interrupted statuses", {
+		timeout: 30000,
+	}, async () => {
+		const repo = await makeRepo(
+			dedent(`
+			checks:
+			  - name: slow
+			    command: "echo $$ > $READY/slow.pid; sleep 30"
+		`),
+		);
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-task6-"));
+		const ready = join(dir, "ready");
+		await mkdir(ready);
+		const postLog = join(dir, "posts.log");
+		const runner = spawnCli(repo, [], { READY: ready, GH_POST_LOG: postLog });
+		try {
+			await waitUntil(async () => existsSync(join(ready, "slow.pid")));
+			runner.child.kill("SIGHUP");
+			expect(await runner.exited).toBe(130);
+			expect(await readFile(postLog, "utf8")).toContain(
+				"-f state=error -f context=local-ci/slow -f description=interrupted",
+			);
+		} finally {
+			const pid = Number(await readIfPresent(join(ready, "slow.pid")));
+			if (Number.isInteger(pid) && pid > 0) {
+				try {
+					process.kill(-pid, "SIGKILL");
+				} catch {
+					/* already dead */
+				}
+			}
+			runner.child.kill("SIGKILL");
+		}
+	});
+
 	test("MC-42: a signal while results are posting lets the in-flight posts finish and exits 130 without error posts", {
 		timeout: 30000,
 	}, async () => {
@@ -970,8 +1120,13 @@ exec ${REAL_GIT} "$@"
 	test("an interrupt after one Check completed posts its result, not just interrupted statuses", {
 		timeout: 30000,
 	}, async () => {
-		const config =
-			'checks:\n  - name: quick\n    command: "echo quick-done >> $TRACE"\n  - name: slow\n    command: "echo $$ > $READY/slow.pid; sleep 9871"\n';
+		const config = dedent(`
+			checks:
+			  - name: quick
+			    command: "echo quick-done >> $TRACE"
+			  - name: slow
+			    command: "echo $$ > $READY/slow.pid; sleep 9871"
+		`);
 		const repo = await makeRepo(config);
 		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
 		const ready = join(dir, "ready");

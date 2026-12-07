@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { type Result, runCheck, terminateRunningChecks } from "./checks.js";
-import { type Options, parseArgs, validateOnly } from "./cli.js";
+import { type Options, parseArgs, ROOT_HELP, validateOnly } from "./cli.js";
 import { type Check, loadChecks } from "./config.js";
 import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
 import { postPending, postResults, postStatus, statuses } from "./github.js";
@@ -86,9 +86,11 @@ function installEarlySignalHandlers(): () => void {
 	};
 	process.on("SIGINT", onSignal);
 	process.on("SIGTERM", onSignal);
+	process.on("SIGHUP", onSignal);
 	return () => {
 		process.off("SIGINT", onSignal);
 		process.off("SIGTERM", onSignal);
+		process.off("SIGHUP", onSignal);
 	};
 }
 
@@ -181,6 +183,7 @@ function installSignalHandlers(state: RunState) {
 	};
 	process.on("SIGINT", onSignal);
 	process.on("SIGTERM", onSignal);
+	process.on("SIGHUP", onSignal);
 }
 
 function runScheduled(
@@ -249,8 +252,24 @@ function runScheduled(
 }
 
 export async function main() {
+	const argv = process.argv.slice(2);
+	const [command, ...args] = argv;
+	if (command === "screens") {
+		const { runScreens } = await import("./screens/main.js");
+		await runScreens(args);
+		return;
+	}
+	if (command === "--help" || command === "-h") {
+		process.stdout.write(ROOT_HELP);
+		return;
+	}
+	await runChecks(command === "checks" ? args : argv);
+}
+
+async function runChecks(args: string[]) {
+	let state: RunState | undefined;
 	try {
-		const options = parseArgs(process.argv.slice(2));
+		const options = parseArgs(args);
 		const stopEarlySignals = installEarlySignalHandlers();
 		const info = await preflight(options);
 		validateOnly(options, info.checks);
@@ -258,7 +277,7 @@ export async function main() {
 		// The stateful handler is installed before the early one is removed,
 		// so no stretch — now or after future edits — runs on Node's default
 		// signal behavior.
-		const state: RunState = {
+		state = {
 			phase: "running",
 			interrupted: false,
 			toRun: [],
@@ -271,15 +290,26 @@ export async function main() {
 		recordSwap("stateful-installed");
 		recordSwap("early-removed");
 		stopEarlySignals();
-		const passed = await statuses(info.sha);
+		const latestStatuses = await statuses(info.sha);
 		const changed = await changedFiles(info.defaultBranch);
 		const plan = planRun(info.checks, {
 			only: options.only,
 			force: options.force,
-			passed,
+			passed: new Set(
+				[...latestStatuses].flatMap(([context, status]) =>
+					status.state === "success" ? [context] : [],
+				),
+			),
 			changed,
 		});
 		state.toRun = plan.run;
+		for (const check of plan.run) {
+			const status = latestStatuses.get(`local-ci/${check.name}`);
+			if (status?.state === "pending" || status?.state === "error")
+				console.error(
+					`${check.name}  latest status on GitHub is ${status.state} (${status.description}); running it again`,
+				);
+		}
 		const gitDir = await resolveGitDir();
 		const logDir = join(gitDir, "local-ci", "logs", info.sha.slice(0, 7));
 		await mkdir(logDir, { recursive: true });
@@ -297,12 +327,11 @@ export async function main() {
 			await writeFile(join(logDir, `${log.check.name}.log`), log.log ?? "");
 		}
 		let exitCode = result.exitCode;
-		if (result.message !== undefined) {
-			console.log(result.message);
-		} else {
+		if (result.message === undefined) {
 			printCheckResults(result.results, result.width);
 			printFailurePreviews(result.logs, info.sha);
 			const posting = await postResults(result.posts, info.sha);
+			state.phase = "done";
 			const summary = postingOutcome(result, info.sha, {
 				posted: posting.posted,
 				pendingFailures: announceFailures,
@@ -310,14 +339,23 @@ export async function main() {
 			});
 			if (summary.message !== undefined) console.log(summary.message);
 			exitCode = summary.exitCode;
+		} else {
+			console.log(result.message);
 		}
-		state.phase = "done";
 		if (state.interrupted) process.exit(130);
 		process.exitCode = exitCode;
 	} catch (error) {
 		if (errorMessage(error) !== "ARGUMENT_ERROR") {
 			console.error(errorMessage(error));
 			process.exitCode = 1;
+		}
+	} finally {
+		if (state && !state.interrupted && state.phase !== "done") {
+			await postShutdownStatuses(
+				state,
+				state.results,
+				Date.now() + SHUTDOWN_BUDGET_MS,
+			);
 		}
 	}
 }
