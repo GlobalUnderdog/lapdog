@@ -32,7 +32,7 @@ export function buildReport(
 		"## Visual Diff",
 		`\`${base.slice(0, 7)}\` → \`${head.slice(0, 7)}\``,
 		note,
-		...(sections.length
+		...(sections.length > 0
 			? sections
 			: note
 				? []

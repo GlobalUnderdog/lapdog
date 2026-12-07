@@ -40,6 +40,7 @@
 		"@types/node": "^24.19.2",
 		"@types/picomatch": "^4.0.3",
 		"@types/pngjs": "^6.0.5",
+		"dedent": "^1.7.2",
 		"husky": "^9.1.7",
 		"lint-staged": "^17.6.2",
 		"typescript": "^5.7.2",

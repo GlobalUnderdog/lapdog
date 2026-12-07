@@ -52,14 +52,14 @@ export async function buildStorybook(
 ) {
 	await mkdir(dir, { recursive: true });
 	const hasWorktree = await readFile(join(dir, ".git"), "utf8").catch(() => "");
-	if (!hasWorktree) {
+	if (hasWorktree) {
+		await run("git", ["checkout", "--quiet", "--detach", "--force", sha], dir);
+	} else {
 		await run(
 			"git",
 			["worktree", "add", "--quiet", "--detach", dir, sha],
 			repo,
 		);
-	} else {
-		await run("git", ["checkout", "--quiet", "--detach", "--force", sha], dir);
 	}
 
 	const output = join(dir, options.output);

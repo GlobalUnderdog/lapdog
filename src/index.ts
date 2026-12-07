@@ -327,9 +327,7 @@ async function runChecks(args: string[]) {
 			await writeFile(join(logDir, `${log.check.name}.log`), log.log ?? "");
 		}
 		let exitCode = result.exitCode;
-		if (result.message !== undefined) {
-			console.log(result.message);
-		} else {
+		if (result.message === undefined) {
 			printCheckResults(result.results, result.width);
 			printFailurePreviews(result.logs, info.sha);
 			const posting = await postResults(result.posts, info.sha);
@@ -341,6 +339,8 @@ async function runChecks(args: string[]) {
 			});
 			if (summary.message !== undefined) console.log(summary.message);
 			exitCode = summary.exitCode;
+		} else {
+			console.log(result.message);
 		}
 		if (state.interrupted) process.exit(130);
 		process.exitCode = exitCode;

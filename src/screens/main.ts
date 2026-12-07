@@ -196,7 +196,7 @@ export async function runScreens(args: string[]) {
 				`push ${branch} first so origin matches ${head.slice(0, 7)}`,
 			);
 		pr = options.pr ? Number(options.pr) : findPullRequest(github, branch);
-		if (!pr || !Number.isSafeInteger(pr) || pr < 1)
+		if (!(pr && Number.isSafeInteger(pr)) || pr < 1)
 			throw new Error(
 				`no valid PR number for ${branch}; open one or pass --pr`,
 			);
@@ -227,9 +227,7 @@ export async function runScreens(args: string[]) {
 		.filter(Boolean);
 	let results: StoryResult[] = [];
 	let note: string | undefined;
-	if (!touchesUi(changed, watch)) {
-		note = "Skipped capture because no watched files changed.";
-	} else {
+	if (touchesUi(changed, watch)) {
 		const [baseHasStories, headHasStories] = await Promise.all([
 			hasStorybook(repo, base, storybook.config),
 			hasStorybook(repo, head, storybook.config),
@@ -240,7 +238,7 @@ export async function runScreens(args: string[]) {
 		if (!headHasStories)
 			note =
 				"The head commit has no Storybook. Existing base stories are shown as removed.";
-		if (!baseHasStories && !headHasStories)
+		if (!(baseHasStories || headHasStories))
 			note = "Neither commit has a Storybook at the configured path.";
 
 		if (baseHasStories || headHasStories) {
@@ -323,9 +321,11 @@ export async function runScreens(args: string[]) {
 				await unlock();
 			}
 		}
+	} else {
+		note = "Skipped capture because no watched files changed.";
 	}
 
-	if (!github || !pr) {
+	if (!(github && pr)) {
 		await mkdir(outDir, { recursive: true });
 		const report = join(outDir, "comment.md");
 		await writeFile(
@@ -343,9 +343,10 @@ export async function runScreens(args: string[]) {
 			file: join(outDir, file),
 		})),
 	);
-	const commit = files.length
-		? pushImages(repo, files, `PR #${pr} at ${head.slice(0, 7)}`)
-		: "";
+	const commit =
+		files.length > 0
+			? pushImages(repo, files, `PR #${pr} at ${head.slice(0, 7)}`)
+			: "";
 	const report = buildReport(
 		base,
 		head,

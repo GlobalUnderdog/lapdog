@@ -48,7 +48,7 @@ export function parseArgs(argv: string[]): Options {
 		} else if (arg === "--no-push") options.noPush = true;
 		else if (arg === "-j" || arg === "--jobs") {
 			const value = argv[++i];
-			if (!value || !/^\d+$/.test(value) || Number(value) < 1) {
+			if (!(value && /^\d+$/.test(value)) || Number(value) < 1) {
 				console.error(
 					`error: invalid value "${value ?? ""}" for --jobs; use a positive integer, such as --jobs 4`,
 				);
