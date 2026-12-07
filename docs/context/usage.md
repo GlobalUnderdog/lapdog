@@ -12,7 +12,7 @@ $ local-ci checks
 ## Install
 
 ```console
-$ pnpm add -D github:GlobalUnderdog/local-ci#v0.3.0
+$ pnpm add -D github:GlobalUnderdog/local-ci#v1.0.0
 $ pnpm add -D github:GlobalUnderdog/local-ci#release
 ```
 

@@ -3,7 +3,7 @@
 # local-ci
 
 [![CI](https://github.com/GlobalUnderdog/local-ci/actions/workflows/ci.yml/badge.svg)](https://github.com/GlobalUnderdog/local-ci/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.3.0-blue)](https://github.com/GlobalUnderdog/local-ci/releases)
+[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/GlobalUnderdog/local-ci/releases)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.12-brightgreen)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -25,28 +25,26 @@ Add it as a dev dependency, so the version is pinned in the project next to its 
 
 ```sh
 # pnpm
-pnpm add -D github:GlobalUnderdog/local-ci#v0.3.0
+pnpm add -D github:GlobalUnderdog/local-ci#v1.0.0
 pnpm dlx skills add GlobalUnderdog/local-ci --skill local-ci
 
 # npm
-npm i -D github:GlobalUnderdog/local-ci#v0.3.0
+npm i -D github:GlobalUnderdog/local-ci#v1.0.0
 npx skills add GlobalUnderdog/local-ci --skill local-ci
 
 # bun
-bun add -D github:GlobalUnderdog/local-ci#v0.3.0
+bun add -D github:GlobalUnderdog/local-ci#v1.0.0
 bunx skills add GlobalUnderdog/local-ci --skill local-ci
 ```
 
 ```sh
 $ pnpm exec local-ci --version   # or: npx local-ci, bunx local-ci
-0.3.0
+1.0.0
 ```
 
-For one-off runs use `npx github:GlobalUnderdog/local-ci#v0.3.0`, `pnpm dlx`, or `bunx`; pin a tag for repeatability, because `pnpm dlx` and `bunx` cache the moving `#release` ref.
+For one-off runs use `npx github:GlobalUnderdog/local-ci#v1.0.0`, `pnpm dlx`, or `bunx`; pin a tag for repeatability, because `pnpm dlx` and `bunx` cache the moving `#release` ref.
 
 `main` carries source only; installs come from the [`release`](https://github.com/GlobalUnderdog/local-ci/tree/release) branch and its tags.
-
-The command examples below describe the current source. In the v0.3.0 release, invoke checks as `local-ci`.
 
 ## Run checks
 
