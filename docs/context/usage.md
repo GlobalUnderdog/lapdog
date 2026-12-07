@@ -1,10 +1,10 @@
 # `local-ci` Usage
 
-The Author commits and runs `local-ci` with no arguments. The Runner checks for a Clean Tree, pushes the current branch, runs every Check in `local-ci.yml`, and posts one Commit Status per Check to GitHub. While Checks run, each one shows as `pending` (`running…`) on GitHub; the result replaces it when the Check finishes. It exits 0 only if every Check passed.
+The Author commits and runs `local-ci checks`. The Runner checks for a Clean Tree, pushes the current branch, runs every Check in `local-ci.yml`, and posts one Commit Status per Check to GitHub. While Checks run, each one shows as `pending` (`running…`) on GitHub; the result replaces it when the Check finishes. It exits 0 only if every Check passed.
 
 ```console
 $ git commit -m "Add login form"
-$ local-ci
+$ local-ci checks
 ```
 
 ---
@@ -59,7 +59,7 @@ Every Check's command, copied or not, runs with `LOCAL_CI_ROOT` set to the repos
 An invalid file exits 1 with one line per problem, each naming its location and the fix:
 
 ```console
-$ local-ci
+$ local-ci checks
 error: local-ci.yml is invalid
 checks[0].command: has no command; add one, e.g. command: pnpm test
 ```
@@ -67,7 +67,7 @@ checks[0].command: has no command; add one, e.g. command: pnpm test
 The v0.1.0 form — `checks` as a map of name to command — is no longer accepted:
 
 ```console
-$ local-ci
+$ local-ci checks
 error: local-ci.yml: checks must be a list; see usage.md for the list form
 ```
 
@@ -88,7 +88,7 @@ The Runner never prompts. If `git push` would ask for credentials, it fails at o
 The Runner pushes first, then posts a `pending` Commit Status (`running…`) for every Check about to run — so the PR shows the Run in progress — then runs the Checks — a Check with `depends_on` starts once its dependencies have passed; independent Checks run in parallel, all of them at once by default or up to `--jobs N` at a time — and posts every result, even after one fails. Check lines print in `local-ci.yml` list order once every Check has finished, so stdout stays stable while Checks interleave; live progress (`running lint…`) goes to stderr. The samples below show stdout and stderr together, as a terminal does.
 
 ```console
-$ local-ci
+$ local-ci checks
 pushed feature/login to origin (3f9c2ab)
 lint       passed   4s
 typecheck  passed  11s
@@ -125,7 +125,7 @@ Reviewers see only pass/fail.
 A Check whose dependency failed, timed out, or was itself blocked doesn't run. Its line names every direct dependency that did not pass, in `depends_on` order:
 
 ```console
-$ local-ci
+$ local-ci checks
 pushed feature/login to origin (3f9c2ab)
 lint       passed   4s
 typecheck  passed  11s
@@ -152,7 +152,7 @@ A new commit is a new SHA, so every Check runs again.
 
 ```console
 $ git commit -am "Reject empty password"
-$ local-ci
+$ local-ci checks
 pushed feature/login to origin (8d41e07)
 lint       passed   4s
 typecheck  passed  10s
@@ -167,7 +167,7 @@ posted 4 Commit Statuses to 8d41e07; all 4 Checks passed
 Running twice is safe. There is nothing new to push, and Checks that already passed on this SHA are skipped. A Check counts as already passed only when the latest `local-ci/<check>` status on that commit is `success`: a Check that passed and later failed (for example under `--force`) runs again. Statuses posted by other tools never affect skipping.
 
 ```console
-$ local-ci
+$ local-ci checks
 feature/login already up to date on origin (3f9c2ab)
 lint       skipped  already passed
 typecheck  skipped  already passed
@@ -180,7 +180,7 @@ posted 1 Commit Status to 3f9c2ab; 1 of 4 Checks failed
 If every Check already passed, nothing runs and the Runner exits 0:
 
 ```console
-$ local-ci
+$ local-ci checks
 feature/login already up to date on origin (8d41e07)
 0 Checks run; all 4 already passed on 8d41e07
 ```
@@ -191,10 +191,10 @@ feature/login already up to date on origin (8d41e07)
 
 ## Run a subset of Checks
 
-`--only` takes a comma-separated list of Check names and runs only those Checks plus every Check they depend on, transitively. Preflight and the push are unchanged. A Check that is not selected is neither run nor posted: its Commit Status from an earlier Run, if any, stands. Already-passed skipping still applies to the named Checks, and `--force` combines with `--only` (`local-ci --only unit --force`). One exception: when a selected Check must run, its dependencies rerun even if they already passed on this SHA — their build output may not exist in this working tree.
+`--only` takes a comma-separated list of Check names and runs only those Checks plus every Check they depend on, transitively. Preflight and the push are unchanged. A Check that is not selected is neither run nor posted: its Commit Status from an earlier Run, if any, stands. Already-passed skipping still applies to the named Checks, and `--force` combines with `--only` (`local-ci checks --only unit --force`). One exception: when a selected Check must run, its dependencies rerun even if they already passed on this SHA — their build output may not exist in this working tree.
 
 ```console
-$ local-ci --only unit
+$ local-ci checks --only unit
 pushed feature/login to origin (3f9c2ab)
 unit  passed   7s
 
@@ -204,7 +204,7 @@ posted 1 Commit Status to 3f9c2ab; all 1 Checks passed
 The totals line and the posted-statuses line count only the selected Checks, not the whole config:
 
 ```console
-$ local-ci --only lint,unit
+$ local-ci checks --only lint,unit
 pushed feature/login to origin (3f9c2ab)
 lint  skipped  already passed
 unit  failed   7s  exit 1
@@ -215,7 +215,7 @@ posted 1 Commit Status to 3f9c2ab; 1 of 2 Checks failed
 If every named Check already passed on this commit, nothing runs and the Runner exits 0:
 
 ```console
-$ local-ci --only lint,unit
+$ local-ci checks --only lint,unit
 feature/login already up to date on origin (3f9c2ab)
 0 Checks run; all 2 already passed on 3f9c2ab
 ```
@@ -224,7 +224,7 @@ feature/login already up to date on origin (3f9c2ab)
 
 ## Interrupting a Run
 
-Ctrl-C (SIGINT), SIGTERM, or SIGHUP kills the running Checks and posts an `error` Commit Status with description `interrupted` for each unfinished Check whose pending status was posted. Completed Checks receive their final result. A signal during final posting lets those posts finish. In each case the Runner exits 130. SIGKILL, a crash, or power loss cannot post `interrupted`, so a Check stays `running…` on GitHub; run `local-ci` again to rerun it. Never post Commit Statuses by hand.
+Ctrl-C (SIGINT), SIGTERM, or SIGHUP kills the running Checks and posts an `error` Commit Status with description `interrupted` for each unfinished Check whose pending status was posted. Completed Checks receive their final result. A signal during final posting lets those posts finish. In each case the Runner exits 130. SIGKILL, a crash, or power loss cannot post `interrupted`, so a Check stays `running…` on GitHub; run `local-ci checks` again to rerun it. Never post Commit Statuses by hand.
 
 See the [Run rules](run-rules.md) for the order in which selection, skips, dependencies, and status posts are applied.
 
@@ -247,7 +247,7 @@ Each error is one line naming what failed, followed by the command that fixes it
 | Unknown option                        | `error: unknown option --forse; valid options: --force, --only, --no-push, --jobs, --help, --version`     | 2    |
 | Unknown `--only` name                 | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`              | 2    |
 | Invalid `--jobs` value                | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                           | 2    |
-| Extra argument                        | `error: unexpected argument "unit"; local-ci takes no arguments`                                          | 2    |
+| Extra argument                        | `error: unexpected argument "unit"; local-ci checks takes no positional arguments`                        | 2    |
 
 The Runner never force-pushes. A rejected push is the Author's to resolve.
 
@@ -266,11 +266,11 @@ No PR is needed. Commit Statuses attach to the commit and appear once a PR is op
 
 ---
 
-## `local-ci --help`
+## `local-ci checks --help`
 
 ```console
-$ local-ci --help
-Usage: local-ci [options]
+$ local-ci checks --help
+Usage: local-ci checks [options]
 
 Push the current branch, run every Check in local-ci.yml, and post one
 Commit Status (local-ci/<check>) per Check to the pushed commit on GitHub.
@@ -293,11 +293,11 @@ Options:
   -h, --help       print this help
 
 Examples:
-  local-ci                 run after each commit
-  local-ci --force         re-run everything, e.g. to rule out a flaky pass
-  local-ci --only unit     run one Check, e.g. after fixing a failure
-  local-ci --no-push       the commit was already pushed some other way
-  local-ci --jobs 1        run Checks one at a time, e.g. if they conflict
+  local-ci checks              run after each commit
+  local-ci checks --force      re-run everything, e.g. to rule out a flaky pass
+  local-ci checks --only unit  run one Check, e.g. after fixing a failure
+  local-ci checks --no-push    the commit was already pushed some other way
+  local-ci checks --jobs 1     run Checks one at a time, e.g. if they conflict
 
 Exit codes:
   0    every Check passed or had already passed

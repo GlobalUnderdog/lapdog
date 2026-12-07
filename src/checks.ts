@@ -102,13 +102,13 @@ function extractTree(
 							`copy: ${path} is not a folder at ${sha.slice(0, 7)}; fix copy in local-ci.yml (${archiveError.trim() || `git archive exited ${archiveCode}`})`,
 						),
 					);
-				else if (tarCode === 0) resolve();
-				else
+				else if (tarCode !== 0)
 					reject(
 						new Error(
 							`copy: extracting ${path} failed (${tarError.trim() || `tar exited ${tarCode}`})`,
 						),
 					);
+				else resolve();
 			},
 		);
 	});

@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import dedent from "dedent";
 import { describe, expect, test } from "vitest";
 import { resolveGitDir } from "../src/index.ts";
 
@@ -18,7 +17,6 @@ function git(args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
 		encoding: "utf8",
 	}).trim();
 }
-// All credential-like values in this fake GitHub CLI are test fixtures.
 async function fakeGh() {
 	const fakeBin = await mkdtemp(join(tmpdir(), "local-ci-gh-"));
 	await writeFile(
@@ -193,9 +191,11 @@ function spawnCli(
 describe("local-ci CLI contract", () => {
 	test("MC-21: --help matches usage.md byte for byte and prints the version", async () => {
 		const docs = await readFile("docs/context/usage.md", "utf8");
-		const expected = docs.match(/\$ local-ci --help\n([\s\S]*?)```/)?.[1];
+		const expected = docs.match(
+			/\$ local-ci checks --help\n([\s\S]*?)```/,
+		)?.[1];
 		expect(expected).toBeDefined();
-		const result = spawnSync(process.execPath, [BIN, "--help"], {
+		const result = spawnSync(process.execPath, [BIN, "checks", "--help"], {
 			encoding: "utf8",
 		});
 		expect(result.status).toBe(0);
@@ -215,7 +215,40 @@ describe("local-ci CLI contract", () => {
 		const shortHelp = spawnSync(process.execPath, [BIN, "-h"], {
 			encoding: "utf8",
 		});
-		expect(shortHelp.stdout).toBe(expected);
+		expect(shortHelp.status).toBe(0);
+		expect(shortHelp.stdout).toContain("Usage: local-ci <command> [options]");
+		expect(shortHelp.stdout).toContain("checks");
+		expect(shortHelp.stdout).toContain("screens");
+	});
+
+	test("runs checks through the explicit checks command", async () => {
+		const repo = await makeRepo();
+		const result = runCli(repo, ["checks", "--only", "unit"]);
+		expect(result.status, allOutput(result)).toBe(0);
+		expect(result.stdout).toContain("posted 1 Commit Status");
+	});
+
+	test("routes screens options to Visual Diff and writes a local report", async () => {
+		const repo = await makeRepo();
+		const out = join(
+			await mkdtemp(join(tmpdir(), "local-ci-screens-")),
+			"report",
+		);
+		const help = runCli(repo, ["screens", "--help"]);
+		expect(help.status, allOutput(help)).toBe(0);
+		expect(help.stdout).toContain("Usage: local-ci screens [options]");
+		const result = runCli(repo, [
+			"screens",
+			"--base",
+			"HEAD",
+			"--dry-run",
+			"--out",
+			out,
+		]);
+		expect(result.status, allOutput(result)).toBe(0);
+		expect(await readFile(join(out, "comment.md"), "utf8")).toContain(
+			"## Visual Diff",
+		);
 	});
 
 	test("returns exit 2 and exact errors for argument failures", () => {
@@ -226,7 +259,7 @@ describe("local-ci CLI contract", () => {
 			],
 			[
 				["unit"],
-				'error: unexpected argument "unit"; local-ci takes no arguments',
+				'error: unexpected argument "unit"; local-ci checks takes no positional arguments',
 			],
 			[
 				["--jobs", "0"],
@@ -353,13 +386,12 @@ exec ${REAL_GIT} "$@"
 	test("runs checks in parallel by default, serializes with jobs 1, and preserves output order", {
 		timeout: 15000,
 	}, async () => {
-		const config = dedent(`
-			checks:
-			  - name: slow
-			    command: "sleep 1"
-			  - name: fast
-			    command: "sleep 1"
-		`);
+		const config = `checks:
+  - name: slow
+    command: "sleep 1"
+  - name: fast
+    command: "sleep 1"
+`;
 		const parallel = await makeRepo(config);
 		let started = Date.now();
 		let result = runCli(parallel);
@@ -647,7 +679,7 @@ exec ${REAL_GIT} "$@"
 		const result = runCli(repo, ["unit"]);
 		expect(result.status).toBe(2);
 		expect(result.stderr.trim()).toBe(
-			'error: unexpected argument "unit"; local-ci takes no arguments',
+			'error: unexpected argument "unit"; local-ci checks takes no positional arguments',
 		);
 	});
 
@@ -981,11 +1013,10 @@ exec ${REAL_GIT} "$@"
 		timeout: 30000,
 	}, async () => {
 		const repo = await makeRepo(
-			dedent(`
-			checks:
-			  - name: slow
-			    command: "echo $$ > $READY/slow.pid; sleep 30"
-		`),
+			`checks:
+  - name: slow
+    command: "echo $$ > $READY/slow.pid; sleep 30"
+`,
 		);
 		const dir = await mkdtemp(join(tmpdir(), "local-ci-task6-"));
 		const ready = join(dir, "ready");
@@ -1085,13 +1116,12 @@ exec ${REAL_GIT} "$@"
 	test("an interrupt after one Check completed posts its result, not just interrupted statuses", {
 		timeout: 30000,
 	}, async () => {
-		const config = dedent(`
-			checks:
-			  - name: quick
-			    command: "echo quick-done >> $TRACE"
-			  - name: slow
-			    command: "echo $$ > $READY/slow.pid; sleep 9871"
-		`);
+		const config = `checks:
+  - name: quick
+    command: "echo quick-done >> $TRACE"
+  - name: slow
+    command: "echo $$ > $READY/slow.pid; sleep 9871"
+`;
 		const repo = await makeRepo(config);
 		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
 		const ready = join(dir, "ready");

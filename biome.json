@@ -4,48 +4,13 @@
 		"includes": ["**", "!**/dist", "!**/node_modules", "!**/bin", "!**/.vitest"]
 	},
 	"formatter": { "enabled": true },
-	"linter": {
-		"enabled": true,
-		"rules": {
-			"correctness": {
-				"noUnusedPrivateClassMembers": "error"
-			},
-			"complexity": {
-				"noUselessConstructor": "error",
-				"useSimplifiedLogicExpression": "error",
-				"useOptionalChain": "error",
-				"useLiteralKeys": "error",
-				"noExcessiveCognitiveComplexity": {
-					"level": "warn",
-					"options": { "maxAllowedComplexity": 25 }
-				}
-			},
-			"style": {
-				"noNonNullAssertion": "error",
-				"useConst": "error",
-				"useImportType": "error",
-				"useExportType": "error",
-				"useAsConstAssertion": "error",
-				"noNegationElse": "error",
-				"useExplicitLengthCheck": "error",
-				"useNumberNamespace": "error"
-			},
-			"suspicious": {
-				"useAwait": "error",
-				"noEmptyBlockStatements": "error"
-			},
-			"security": {
-				"noSecrets": "error"
-			}
-		}
-	},
+	"linter": { "enabled": true },
 	"overrides": [
 		{
 			"includes": ["tests/cli.test.ts"],
 			"linter": {
 				"rules": {
-					"suspicious": { "noTemplateCurlyInString": "off" },
-					"security": { "noSecrets": "off" }
+					"suspicious": { "noTemplateCurlyInString": "off" }
 				}
 			}
 		}

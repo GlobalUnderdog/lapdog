@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { type Result, runCheck, terminateRunningChecks } from "./checks.js";
-import { type Options, parseArgs, validateOnly } from "./cli.js";
+import { type Options, parseArgs, ROOT_HELP, validateOnly } from "./cli.js";
 import { type Check, loadChecks } from "./config.js";
 import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
 import { postPending, postResults, postStatus, statuses } from "./github.js";
@@ -252,9 +252,24 @@ function runScheduled(
 }
 
 export async function main() {
+	const argv = process.argv.slice(2);
+	const [command, ...args] = argv;
+	if (command === "screens") {
+		const { runScreens } = await import("./screens/main.js");
+		await runScreens(args);
+		return;
+	}
+	if (command === "--help" || command === "-h") {
+		process.stdout.write(ROOT_HELP);
+		return;
+	}
+	await runChecks(command === "checks" ? args : argv);
+}
+
+async function runChecks(args: string[]) {
 	let state: RunState | undefined;
 	try {
-		const options = parseArgs(process.argv.slice(2));
+		const options = parseArgs(args);
 		const stopEarlySignals = installEarlySignalHandlers();
 		const info = await preflight(options);
 		validateOnly(options, info.checks);
@@ -312,7 +327,9 @@ export async function main() {
 			await writeFile(join(logDir, `${log.check.name}.log`), log.log ?? "");
 		}
 		let exitCode = result.exitCode;
-		if (result.message === undefined) {
+		if (result.message !== undefined) {
+			console.log(result.message);
+		} else {
 			printCheckResults(result.results, result.width);
 			printFailurePreviews(result.logs, info.sha);
 			const posting = await postResults(result.posts, info.sha);
@@ -324,8 +341,6 @@ export async function main() {
 			});
 			if (summary.message !== undefined) console.log(summary.message);
 			exitCode = summary.exitCode;
-		} else {
-			console.log(result.message);
 		}
 		if (state.interrupted) process.exit(130);
 		process.exitCode = exitCode;

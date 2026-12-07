@@ -4,7 +4,6 @@ import { ConfigSchema } from "../src/config.js";
 import { outcome, postingOutcome, shutdownPosts } from "../src/outcome.js";
 import { planRun } from "../src/plan.js";
 
-// biome-ignore lint/security/noSecrets: deterministic test fixture, not a credential
 const sha = "abcdef1234567890";
 const { checks } = ConfigSchema.parse({
 	checks: [
