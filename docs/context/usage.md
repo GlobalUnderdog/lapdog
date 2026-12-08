@@ -28,6 +28,7 @@ The Runner needs `git` and `gh` on PATH. Checks run in the Author's normal shell
 
 ```yaml
 timeout: 60 # seconds one Check may run; optional; default 60
+jobs: 3 # Checks at once; optional; default all at once
 checks:
   - name: lint
     command: pnpm lint
@@ -48,7 +49,7 @@ checks:
 
 `depends_on` names the Checks this one needs finished first. A Check starts once every dependency has passed. Each Check runs at most once per Run, and posts one `pending` and one final status. If a dependency fails, times out, or is itself blocked, the Check doesn't run: its line reads `blocked  depends on <names>` and it posts `failure` with description `not run; depends on <names>`. Every `depends_on` name must exist in the file, no Check may depend on itself, and cycles are rejected.
 
-A Check that exceeds its timeout is killed and fails; its line shows `timeout` in place of an exit code.
+A Check that exceeds its timeout is killed and fails; its line shows `timeout` in place of an exit code. A top-level `jobs` caps how many Checks run at once; `--jobs` overrides it, and without either every ready Check runs at once.
 
 `run_if_changed` is an optional non-empty list of GitHub Actions-style path globs. The Check runs only when a changed file matches; patterns beginning with `!` exclude paths after inclusions. Globs match dotfiles, such as `.github/**`. A path-skipped Check prints `skipped  no matching changes` and posts a successful status with that description. Changes are computed from the merge base with `origin/<default-branch>` without fetching; if no merge base exists, every Check runs.
 
@@ -83,9 +84,17 @@ The Runner never prompts. If `git push` would ask for credentials, it fails at o
 
 ---
 
+## One Run at a time
+
+The Runner takes a file lock before a Run starts and holds it until the Run exits, so two Runs — for example from two worktrees of the same repository — never overlap. A second Run prints `another local-ci Run holds <path>; waiting…` on stderr and starts when the first finishes.
+
+The lock is an advisory `flock` on `~/.cache/local-ci.lock`. `$LOCAL_CI_LOCK` moves it — set it per repository to serialize only that repository's worktrees. `--lock <path>` overrides the env var, and `--no-lock` runs without waiting. The lock releases when the Run exits, even after a crash or SIGKILL. Without `flock` on PATH — macOS and Windows don't ship it — the Run proceeds unlocked. Ctrl-C while waiting exits 130 and leaves the other Run alone.
+
+---
+
 ## Run all Checks
 
-The Runner pushes first, then posts a `pending` Commit Status (`running…`) for every Check about to run — so the PR shows the Run in progress — then runs the Checks — a Check with `depends_on` starts once its dependencies have passed; independent Checks run in parallel, all of them at once by default or up to `--jobs N` at a time — and posts every result, even after one fails. Check lines print in `local-ci.yml` list order once every Check has finished, so stdout stays stable while Checks interleave; live progress (`running lint…`) goes to stderr. The samples below show stdout and stderr together, as a terminal does.
+The Runner pushes first, then posts a `pending` Commit Status (`running…`) for every Check about to run — so the PR shows the Run in progress — then runs the Checks — a Check with `depends_on` starts once its dependencies have passed; independent Checks run in parallel, all of them at once by default, or up to the `jobs` value in `local-ci.yml` or `--jobs N` at a time — and posts every result, even after one fails. Check lines print in `local-ci.yml` list order once every Check has finished, so stdout stays stable while Checks interleave; live progress (`running lint…`) goes to stderr. The samples below show stdout and stderr together, as a terminal does.
 
 ```console
 $ local-ci checks
@@ -234,20 +243,23 @@ See the [Run rules](run-rules.md) for the order in which selection, skips, depen
 
 Each error is one line naming what failed, followed by the command that fixes it. Nothing is pushed, run, or posted when the Runner refuses to start.
 
-| Situation                             | Error                                                                                                     | Exit |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---- |
-| Not a Clean Tree                      | `error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then local-ci`      | 1    |
-| On the default branch                 | `error: on default branch main; run git switch -c <branch>, then local-ci`                                | 1    |
-| Push rejected                         | `error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then local-ci`   | 1    |
-| Push needs credentials                | `error: push to origin needs credentials; run gh auth setup-git, then local-ci`                           | 1    |
-| `--no-push`, commit not on GitHub     | `error: 3f9c2ab is not on GitHub; run local-ci without --no-push`                                         | 1    |
-| No GitHub token                       | `error: no GitHub token; run gh auth login, then local-ci`                                                | 1    |
-| Invalid `local-ci.yml`                | `error: local-ci.yml is invalid`<br>`checks[0].command: has no command; add one, e.g. command: pnpm test` | 1    |
-| `local-ci.yml` in the v0.1.0 map form | `error: local-ci.yml: checks must be a list; see usage.md for the list form`                              | 1    |
-| Unknown option                        | `error: unknown option --forse; valid options: --force, --only, --no-push, --jobs, --help, --version`     | 2    |
-| Unknown `--only` name                 | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`              | 2    |
-| Invalid `--jobs` value                | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                           | 2    |
-| Extra argument                        | `error: unexpected argument "unit"; local-ci checks takes no positional arguments`                        | 2    |
+| Situation                             | Error                                                                                                                    | Exit |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---- |
+| Not a Clean Tree                      | `error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then local-ci`                     | 1    |
+| On the default branch                 | `error: on default branch main; run git switch -c <branch>, then local-ci`                                               | 1    |
+| Push rejected                         | `error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then local-ci`                  | 1    |
+| Push needs credentials                | `error: push to origin needs credentials; run gh auth setup-git, then local-ci`                                          | 1    |
+| `--no-push`, commit not on GitHub     | `error: 3f9c2ab is not on GitHub; run local-ci without --no-push`                                                        | 1    |
+| No GitHub token                       | `error: no GitHub token; run gh auth login, then local-ci`                                                               | 1    |
+| Invalid `local-ci.yml`                | `error: local-ci.yml is invalid`<br>`checks[0].command: has no command; add one, e.g. command: pnpm test`                | 1    |
+| `local-ci.yml` in the v0.1.0 map form | `error: local-ci.yml: checks must be a list; see usage.md for the list form`                                             | 1    |
+| Unknown option                        | `error: unknown option --forse; valid options: --force, --only, --no-push, --jobs, --lock, --no-lock, --help, --version` | 2    |
+| Unknown `--only` name                 | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`                             | 2    |
+| Invalid `--jobs` value                | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                                          | 2    |
+| `--lock` without a path               | `error: --lock needs a file path, e.g. --lock /tmp/local-ci.lock`                                                        | 2    |
+| `--lock` with `--no-lock`             | `error: use --no-lock or --lock, not both`                                                                               | 2    |
+| Lock folder not writable              | `error: cannot create the folder for the lock file <path>; set --lock or LOCAL_CI_LOCK to a writable path`               | 1    |
+| Extra argument                        | `error: unexpected argument "unit"; local-ci checks takes no positional arguments`                                       | 2    |
 
 The Runner never force-pushes. A rejected push is the Author's to resolve.
 
@@ -288,7 +300,12 @@ Options:
                    comma-separated; the rest keep their Commit Statuses
                    from earlier Runs
   --no-push        don't push; HEAD must already be on GitHub (default: push)
-  -j, --jobs <N>   run up to N Checks at once (default: all Checks at once)
+  -j, --jobs <N>   run up to N Checks at once (default: the jobs value in
+                   local-ci.yml, or all Checks at once)
+  --lock <path>    take this lock file so only one Run happens at a time;
+                   a Run waits its turn (default: $LOCAL_CI_LOCK, or
+                   ~/.cache/local-ci.lock)
+  --no-lock        don't wait for a lock; run alongside other Runs
   -V, --version    print the version
   -h, --help       print this help
 
@@ -298,6 +315,7 @@ Examples:
   local-ci checks --only unit  run one Check, e.g. after fixing a failure
   local-ci checks --no-push    the commit was already pushed some other way
   local-ci checks --jobs 1     run Checks one at a time, e.g. if they conflict
+  local-ci checks --no-lock    don't wait for another Run to finish
 
 Exit codes:
   0    every Check passed or had already passed

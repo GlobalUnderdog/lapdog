@@ -30,6 +30,12 @@ const CommandSchema = z
     .trim()
     .min(1, { error: "has no command; add one, e.g. command: pnpm test" });
 const TIMEOUT_MESSAGE = "timeout must be a positive finite number of seconds, e.g. timeout: 60";
+const JOBS_MESSAGE = "jobs must be a positive whole number of Checks at once, e.g. jobs: 3";
+const JobsSchema = z
+    .number({ error: JOBS_MESSAGE })
+    .refine((value) => Number.isInteger(value) && value > 0, {
+    error: JOBS_MESSAGE,
+});
 const TimeoutSchema = z
     .number({ error: TIMEOUT_MESSAGE })
     .refine((value) => Number.isFinite(value) && value > 0, {
@@ -147,8 +153,10 @@ function validateGraph(config, ctx) {
     for (const check of config.checks)
         visit(check.name);
 }
+const CONFIG_FIELDS = "local-ci.yml must be a map of timeout, jobs, and checks";
 const ConfigInputSchema = z.strictObject({
     timeout: TimeoutSchema.default(60),
+    jobs: JobsSchema.optional(),
     checks: z
         .array(CheckSchema, {
         error: "checks must be a list; see usage.md for the list form",
@@ -158,10 +166,11 @@ const ConfigInputSchema = z.strictObject({
     }),
 }, {
     error: (issue) => issue.code === "unrecognized_keys"
-        ? unknownField(issue, "timeout or checks")
-        : "local-ci.yml must be a map of timeout and checks",
+        ? unknownField(issue, "timeout, jobs, or checks")
+        : CONFIG_FIELDS,
 });
 export const ConfigSchema = ConfigInputSchema.superRefine(validateGraph).transform((config) => ({
+    jobs: config.jobs,
     checks: config.checks.map((check) => ({
         ...check,
         timeout: check.timeout ?? config.timeout,

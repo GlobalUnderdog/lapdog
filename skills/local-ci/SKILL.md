@@ -29,6 +29,7 @@ Edit `local-ci.yml` at the repository root, commit, and run `local-ci checks`:
 
 ```yaml
 timeout: 60 # seconds per Check; optional
+jobs: 3 # Checks at once; optional; default all at once
 checks:
   - name: lint # posts Commit Status local-ci/lint
     command: pnpm lint
@@ -52,5 +53,6 @@ An invalid file exits 1 with one line per problem, each naming the fix.
 - **It posts with your `gh` login.** Run `gh auth login` once on the machine.
 - **Same commit, same results.** Checks that already passed on this SHA are skipped. Commit a fix to rerun; `--force` reruns a passed Check only to rule out a flaky pass.
 - **A killed Run leaves `running…`.** SIGKILL (tool aborts send it), a crash, or power loss cannot post `interrupted`, so the Check stays pending on GitHub. Run `local-ci checks` again: a pending Check is not a passed one, so it reruns. Never post Commit Statuses by hand.
+- **It waits its turn.** Runs serialize on a lock file — `~/.cache/local-ci.lock` by default; `$LOCAL_CI_LOCK` or `--lock` moves it, `--no-lock` skips the wait. Two worktrees running `local-ci checks` at once run one after the other; Ctrl-C while waiting exits 130 without touching the other Run.
 
 Run `local-ci checks --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/GlobalUnderdog/local-ci/blob/main/docs/context/usage.md).

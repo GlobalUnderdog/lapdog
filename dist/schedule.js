@@ -1,3 +1,8 @@
+// The Run's job limit: --jobs wins, then local-ci.yml's jobs, else every
+// ready Check runs at once.
+export function resolveJobs(cliJobs, configJobs) {
+    return cliJobs ?? configJobs ?? Number.POSITIVE_INFINITY;
+}
 function advance(state, phases, announcedIndex = -1) {
     const commands = [];
     const finish = (done) => ({

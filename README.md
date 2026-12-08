@@ -88,6 +88,7 @@ Checks are declared in `local-ci.yml` at the repository root, as a list:
 
 ```yaml
 timeout: 60 # seconds per Check; default 60
+jobs: 3 # Checks at once; default all at once
 checks:
   - name: lint
     command: pnpm lint
@@ -114,6 +115,7 @@ Key design choices, one line each:
 - **Never force-pushes.** A rejected push is the Author's to resolve; nothing runs, nothing is posted.
 - **Idempotent.** A Check is skipped only when its latest `local-ci/<check>` status on the exact SHA is `success`; a pass that a later run replaced with a failure doesn't count, other tools' statuses are ignored, and `--force` re-runs everything.
 - **Dependency-aware.** `depends_on` orders Checks; a failed dependency blocks its dependents (`blocked  depends on <names>`), and a Check that must run reruns its dependencies even if they already passed.
+- **One Run at a time.** A `flock` (default `~/.cache/local-ci.lock`; `$LOCAL_CI_LOCK`/`--lock` move it, `--no-lock` skips) makes concurrent Runs — two worktrees of the same repo, say — wait their turn; it releases on crash or SIGKILL.
 - **Interruptible.** SIGINT/SIGTERM/SIGHUP kills the running Checks, posts `error`/`interrupted` for the unfinished ones, and exits 130; results already posting stand.
 - **Trust, not enforcement.** Any Author with write access can post any status — this is a team-trust tool, which is why `main` stays on cloud CI.
 

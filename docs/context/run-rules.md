@@ -1,5 +1,10 @@
 # Run rules
 
+## Locking
+
+1. Unless `--no-lock` is set, the Runner takes the lock file — `--lock <path>`, else `$LOCAL_CI_LOCK`, else `~/.cache/local-ci.lock` — before the Clean Tree check and holds it until the Run exits. A second Run waits its turn and says so on stderr.
+2. Without `flock` on PATH the Run proceeds unlocked. `--lock` and `--no-lock` together exit 2 before anything runs.
+
 ## Planning
 
 The Runner applies these rules in order and keeps Checks in `local-ci.yml` list order.
@@ -13,7 +18,7 @@ The Runner applies these rules in order and keeps Checks in `local-ci.yml` list 
 ## Scheduling
 
 1. A Check is ready when every dependency has passed. Visit ready Checks in config order and settle one pending status post at a time.
-2. Start a Check once its pending post settles and a job slot is free, even if the post failed. The default has no job limit. Already announced Checks that had to wait for a job slot are considered in config order after the current announcement pass.
+2. Start a Check once its pending post settles and a job slot is free, even if the post failed. The default has no job limit; the config's `jobs` value or `--jobs` sets one. Already announced Checks that had to wait for a job slot are considered in config order after the current announcement pass.
 3. A Check that becomes ready during a pending post is considered when the pass reaches it, or on the next pass if its position has already been visited. Each Check announces and starts at most once.
 4. If any dependency fails, the Check is blocked and never announces or starts. Blocking propagates through dependencies. A blocked result lists every direct dependency that finished failed or blocked, in `depends_on` order.
 
