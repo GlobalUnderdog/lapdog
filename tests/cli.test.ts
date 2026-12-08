@@ -10,7 +10,16 @@ import { resolveGitDir } from "../src/index.ts";
 const BIN = join(process.cwd(), "bin/local-ci.js");
 const REAL_GIT = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
 
-type Repo = { dir: string; remote: string; sha: string; fakeBin: string };
+// Every Run in these tests takes a lock; a per-repo lock path keeps Runs
+// from waiting on each other (or on a real ~/.cache/local-ci.lock) unless
+// a test passes its own LOCAL_CI_LOCK.
+type Repo = {
+	dir: string;
+	remote: string;
+	sha: string;
+	fakeBin: string;
+	lock: string;
+};
 function git(args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
 	return execFileSync("git", args, {
 		cwd,
@@ -65,13 +74,19 @@ async function makeRepo(
 	git(["commit", "-qm", "initial"], dir);
 	git(["remote", "add", "origin", remote], dir);
 	const fakeBin = await fakeGh();
-	return { dir, remote, sha: git(["rev-parse", "HEAD"], dir), fakeBin };
+	return {
+		dir,
+		remote,
+		sha: git(["rev-parse", "HEAD"], dir),
+		fakeBin,
+		lock: join(fakeBin, "run.lock"),
+	};
 }
 function runCli(repo: Repo, args: string[] = [], env: NodeJS.ProcessEnv = {}) {
 	const path = `${repo.fakeBin}:${process.env.PATH}`;
 	return spawnSync(process.execPath, [BIN, ...args], {
 		cwd: repo.dir,
-		env: { ...process.env, PATH: path, ...env },
+		env: { ...process.env, PATH: path, LOCAL_CI_LOCK: repo.lock, ...env },
 		encoding: "utf8",
 		timeout: 15000,
 	});
@@ -173,6 +188,7 @@ function spawnCli(
 		env: {
 			...process.env,
 			PATH: `${repo.fakeBin}:${process.env.PATH}`,
+			LOCAL_CI_LOCK: repo.lock,
 			...env,
 		},
 		stdio: ["ignore", "pipe", "pipe"],
@@ -257,7 +273,7 @@ describe("local-ci CLI contract", () => {
 		for (const [args, message] of [
 			[
 				["--forse"],
-				"error: unknown option --forse; valid options: --force, --only, --no-push, --jobs, --help, --version",
+				"error: unknown option --forse; valid options: --force, --only, --no-push, --jobs, --lock, --no-lock, --help, --version",
 			],
 			[
 				["unit"],
@@ -266,6 +282,14 @@ describe("local-ci CLI contract", () => {
 			[
 				["--jobs", "0"],
 				'error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4',
+			],
+			[
+				["--lock"],
+				"error: --lock needs a file path, e.g. --lock /tmp/local-ci.lock",
+			],
+			[
+				["--lock", "/tmp/a.lock", "--no-lock"],
+				"error: use --no-lock or --lock, not both",
 			],
 		] as const) {
 			const result = spawnSync(process.execPath, [BIN, ...args], {
@@ -423,6 +447,128 @@ exec ${REAL_GIT} "$@"
 		result = runCli(serial, ["-j", "1"]);
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeGreaterThanOrEqual(1800);
+	});
+
+	test("the config's jobs default caps concurrency and --jobs overrides it", {
+		timeout: 20000,
+	}, async () => {
+		const config = dedent(`
+			jobs: 1
+			checks:
+			  - name: slow
+			    command: "echo slow-start >> $TRACE; sleep 1; echo slow-end >> $TRACE"
+			  - name: fast
+			    command: "echo fast-start >> $TRACE; sleep 1; echo fast-end >> $TRACE"
+		`);
+		const repo = await makeRepo(config);
+		const trace = join(
+			await mkdtemp(join(tmpdir(), "local-ci-jobs-")),
+			"trace.log",
+		);
+		let result = runCli(repo, [], { TRACE: trace });
+		expect(result.status).toBe(0);
+		// jobs: 1: each Check finishes before the next starts.
+		let lines = (await readFile(trace, "utf8")).split("\n").filter(Boolean);
+		expect(lines).toEqual(["slow-start", "slow-end", "fast-start", "fast-end"]);
+		result = runCli(repo, ["--jobs", "2", "--force"], { TRACE: trace });
+		expect(result.status).toBe(0);
+		// --jobs 2 overrides the config: fast starts before slow ends.
+		lines = (await readFile(trace, "utf8"))
+			.split("\n")
+			.filter(Boolean)
+			.slice(4);
+		expect(lines.indexOf("fast-start")).toBeLessThan(lines.indexOf("slow-end"));
+	});
+
+	test("validates the jobs field in local-ci.yml", async () => {
+		const zero = await makeRepo(
+			"jobs: 0\nchecks:\n  - name: unit\n    command: echo ok\n",
+		);
+		let result = runCli(zero);
+		expect(result.status).toBe(1);
+		expect(result.stderr.trim()).toBe(
+			"error: local-ci.yml is invalid\njobs: jobs must be a positive whole number of Checks at once, e.g. jobs: 3",
+		);
+		const fractional = await makeRepo(
+			"jobs: 2.5\nchecks:\n  - name: unit\n    command: echo ok\n",
+		);
+		result = runCli(fractional);
+		expect(result.status).toBe(1);
+		expect(result.stderr.trim()).toBe(
+			"error: local-ci.yml is invalid\njobs: jobs must be a positive whole number of Checks at once, e.g. jobs: 3",
+		);
+		const typo = await makeRepo(
+			"jobss: 1\nchecks:\n  - name: unit\n    command: echo ok\n",
+		);
+		result = runCli(typo);
+		expect(result.status).toBe(1);
+		expect(result.stderr.trim()).toBe(
+			'error: local-ci.yml is invalid\nunknown field "jobss"; remove it, or use timeout, jobs, or checks',
+		);
+	});
+
+	test("a Run waits its turn on the lock, then runs", {
+		timeout: 30000,
+	}, async () => {
+		const config =
+			'checks:\n  - name: slow\n    command: "echo start >> $TRACE; sleep 1; echo end >> $TRACE"\n';
+		const first = await makeRepo(config);
+		const second = await makeRepo(config);
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-lock-"));
+		const lock = join(dir, "shared.lock");
+		const trace = join(dir, "trace.log");
+		// A holder that is not one of the two Runs, so both Runs see a held
+		// lock and print the waiting line; it releases on its own.
+		spawn("sh", ["-c", `flock "${lock}" sleep 1`], { stdio: "ignore" });
+		const a = spawnCli(first, [], { LOCAL_CI_LOCK: lock, TRACE: trace });
+		const b = spawnCli(second, [], { LOCAL_CI_LOCK: lock, TRACE: trace });
+		const [codeA, codeB] = await Promise.all([a.exited, b.exited]);
+		expect(codeA).toBe(0);
+		expect(codeB).toBe(0);
+		// Serialized: one full Run before the next starts, no overlap.
+		expect((await readFile(trace, "utf8")).split("\n").filter(Boolean)).toEqual(
+			["start", "end", "start", "end"],
+		);
+		expect(a.output()).toContain("another local-ci Run holds");
+		expect(b.output()).toContain("another local-ci Run holds");
+	});
+
+	test("--lock overrides LOCAL_CI_LOCK and --no-lock skips the wait", {
+		timeout: 30000,
+	}, async () => {
+		const repo = await makeRepo();
+		const dir = await mkdtemp(join(tmpdir(), "local-ci-lockflag-"));
+		const held = join(dir, "held.lock");
+		const other = join(dir, "other.lock");
+		const sleeper = spawn("sh", ["-c", `flock "${held}" sleep 9`], {
+			stdio: "ignore",
+		});
+		await sleep(300);
+		let started = Date.now();
+		let result = runCli(repo, ["--lock", other]);
+		expect(result.status).toBe(0);
+		expect(Date.now() - started).toBeLessThan(6000);
+		expect(result.stderr).not.toContain("another local-ci Run holds");
+		started = Date.now();
+		result = runCli(repo, ["--no-lock"]);
+		expect(result.status).toBe(0);
+		expect(Date.now() - started).toBeLessThan(6000);
+		expect(result.stderr).not.toContain("another local-ci Run holds");
+		// Without either flag the Run waits out the hold.
+		started = Date.now();
+		result = runCli(repo, [], { LOCAL_CI_LOCK: held });
+		expect(result.status).toBe(0);
+		expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
+		expect(result.stderr).toContain("another local-ci Run holds");
+		sleeper.kill("SIGKILL");
+	});
+
+	test("runs unlocked when no flock is on PATH", async () => {
+		const repo = await makeRepo();
+		const result = runCli(repo, [], { PATH: repo.fakeBin });
+		expect(result.status).toBe(1);
+		expect(result.stderr).not.toContain("another local-ci Run holds");
+		expect(result.stderr).toContain("spawn git ENOENT");
 	});
 
 	test("prints passed, failed, timeout, previews, full log, totals, and writes logs", async () => {
@@ -801,7 +947,7 @@ exec ${REAL_GIT} "$@"
 				assert: ({ result, label, posts }) => {
 					expect(result.status, label).toBe(2);
 					expect(result.stderr.trim(), label).toBe(
-						"error: unknown option --only=a=b; valid options: --force, --only, --no-push, --jobs, --help, --version",
+						"error: unknown option --only=a=b; valid options: --force, --only, --no-push, --jobs, --lock, --no-lock, --help, --version",
 					);
 					expect(posts, label).toBe("");
 				},

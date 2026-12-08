@@ -1,7 +1,14 @@
 import { expect, test } from "vitest";
 import { ConfigSchema } from "../src/config.js";
 import { planRun } from "../src/plan.js";
-import { type Event, start, step } from "../src/schedule.js";
+import { type Event, resolveJobs, start, step } from "../src/schedule.js";
+
+test("resolveJobs: --jobs wins, then the config, else unlimited", () => {
+	expect(resolveJobs(undefined, undefined)).toBe(Number.POSITIVE_INFINITY);
+	expect(resolveJobs(3, undefined)).toBe(3);
+	expect(resolveJobs(undefined, 2)).toBe(2);
+	expect(resolveJobs(3, 2)).toBe(3);
+});
 
 function checks(graph: Record<string, string[]>) {
 	return ConfigSchema.parse({

@@ -77,6 +77,14 @@ async function makeRepo(
 function localCi(dir: string, args: string[] = []) {
 	return spawnSync(process.execPath, [BIN, ...args], {
 		cwd: dir,
+		// Never take the real ~/.cache/local-ci.lock; each e2e Run gets its own.
+		env: {
+			...process.env,
+			LOCAL_CI_LOCK: join(
+				tmpdir(),
+				`local-ci-e2e-${Math.random().toString(36).slice(2)}.lock`,
+			),
+		},
 		encoding: "utf8",
 		timeout: 60000,
 	});
@@ -85,6 +93,14 @@ function localCi(dir: string, args: string[] = []) {
 function localCiAsync(dir: string) {
 	const child = spawn(process.execPath, [BIN], {
 		cwd: dir,
+		// Never take the real ~/.cache/local-ci.lock; each e2e Run gets its own.
+		env: {
+			...process.env,
+			LOCAL_CI_LOCK: join(
+				tmpdir(),
+				`local-ci-e2e-${Math.random().toString(36).slice(2)}.lock`,
+			),
+		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
 	let output = "";

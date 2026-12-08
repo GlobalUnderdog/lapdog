@@ -24,6 +24,10 @@ _Avoid_: CLI wrapper, local runner, harness
 One invocation of the Runner, which executes every Check against one commit.
 _Avoid_: execution, build, pipeline
 
+**Lock**:
+The advisory `flock` that makes Runs wait their turn, so only one Run happens at a time per lock file. `~/.cache/local-ci.lock` by default; `$LOCAL_CI_LOCK` or `--lock` moves it, `--no-lock` skips it.
+_Avoid_: mutex, semaphore, queue
+
 **Check**:
 One named, required verification listed in `local-ci.yml`, such as `lint` or `unit`.
 _Avoid_: job, test, task

@@ -7,6 +7,7 @@ import { type Options, parseArgs, ROOT_HELP, validateOnly } from "./cli.js";
 import { type Check, loadChecks } from "./config.js";
 import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
 import { postPending, postResults, postStatus, statuses } from "./github.js";
+import { lockAndReExec } from "./lock.js";
 import { outcome, postingOutcome, shutdownPosts } from "./outcome.js";
 import { planRun } from "./plan.js";
 import {
@@ -17,7 +18,7 @@ import {
 	waitForInFlightCommands,
 } from "./proc.js";
 import { printCheckResults, printFailurePreviews } from "./report.js";
-import { type Event, start, step } from "./schedule.js";
+import { type Event, resolveJobs, start, step } from "./schedule.js";
 
 async function preflight(options: Options) {
 	const dirty = await git(["status", "--porcelain"]);
@@ -270,6 +271,10 @@ async function runChecks(args: string[]) {
 	let state: RunState | undefined;
 	try {
 		const options = parseArgs(args);
+		// One Run at a time: the lock wraps the whole Run, from the Clean
+		// Tree check to the last status post. When this call takes the lock,
+		// it re-execs the CLI under flock and never returns here.
+		await lockAndReExec(args, options);
 		const stopEarlySignals = installEarlySignalHandlers();
 		const info = await preflight(options);
 		validateOnly(options, info.checks);
@@ -317,7 +322,7 @@ async function runChecks(args: string[]) {
 		const { results: ran, announceFailures } = await runScheduled(
 			plan.run,
 			state,
-			options.jobs ?? Number.POSITIVE_INFINITY,
+			resolveJobs(options.jobs, info.jobs),
 			process.cwd(),
 		);
 		if (state.interrupted) return; // the signal handler posts and exits 130
