@@ -25,7 +25,7 @@ The Runner applies these rules in order and keeps Checks in `local-ci.yml` list 
 ## Results and Commit Statuses
 
 1. Print results in config order and count the selected Checks in the totals. When every selected Check already passed, print the zero-run message and leave the existing statuses in place.
-2. Post each completed Check’s result while other Checks are still running. A pass posts success. A command failure, timeout, or blocked Check posts failure with its reason. Post blocked results and path skips after scheduling ends. Wait for final posts and cleanup of successful copies before exiting.
+2. Post each completed Check’s result while other Checks are still running. A pass posts success. A command failure, timeout, or blocked Check posts failure with its reason. Post blocked results and path skips after scheduling ends. Wait for all final posts before exiting.
 3. If any final post succeeds, print how many statuses were posted. The Check totals reflect the Run's results even when only some of the posts succeeded.
 4. Exit 1 if a Check failed or was blocked, or if any pending or final status post failed. Otherwise exit 0.
 

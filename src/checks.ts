@@ -123,10 +123,7 @@ export async function runCheck(
 	check: Check,
 	root: string,
 	sha = "HEAD",
-	options?: {
-		signal: AbortSignal;
-		deferCleanup: (cleanup: Promise<void>) => void;
-	},
+	signal?: AbortSignal,
 ): Promise<Result> {
 	const start = Date.now();
 	console.error(`running ${check.name}…`);
@@ -147,18 +144,16 @@ export async function runCheck(
 				log: `local-ci: ${error instanceof Error ? error.message : String(error)}\n`,
 			};
 		}
-		if (options?.signal.aborted) {
+		if (signal?.aborted) {
 			await rm(copyDir, { recursive: true, force: true });
-			options.signal.throwIfAborted();
+			signal.throwIfAborted();
 		}
 		cwd = copyDir;
 	}
 	const result = await spawnCheck(check, cwd, root, start);
 	if (copyDir !== undefined) {
 		if (result.status === "passed") {
-			const cleanup = rm(copyDir, { recursive: true, force: true });
-			if (options) options.deferCleanup(cleanup);
-			else await cleanup;
+			await rm(copyDir, { recursive: true, force: true });
 		} else {
 			const log = result.log ?? "";
 			result.log = `${log}${log === "" || log.endsWith("\n") ? "" : "\n"}local-ci: copy of ${check.copy} kept in ${copyDir}\n`;

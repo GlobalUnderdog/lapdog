@@ -11,7 +11,7 @@ import {
 import { type Options, parseArgs, ROOT_HELP, validateOnly } from "./cli.js";
 import { type Check, loadChecks } from "./config.js";
 import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
-import { GitHubStatuses } from "./github.js";
+import { postPending, postStatus, statuses } from "./github.js";
 import { lockAndReExec } from "./lock.js";
 import {
 	outcome,
@@ -55,9 +55,8 @@ async function preflight(options: Options) {
 		throw new Error(
 			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then local-ci`,
 		);
-	let token: string;
 	try {
-		token = (await command(["gh", "auth", "token"])).stdout.trim();
+		await command(["gh", "auth", "token"]);
 	} catch {
 		throw new Error("error: no GitHub token; run gh auth login, then local-ci");
 	}
@@ -72,13 +71,7 @@ async function preflight(options: Options) {
 			);
 		}
 	}
-	return {
-		...config,
-		branch,
-		defaultBranch,
-		sha,
-		github: new GitHubStatuses(token),
-	};
+	return { ...config, branch, defaultBranch, sha };
 }
 
 // Handlers are installed before preflight: that early handler just exits
@@ -138,9 +131,7 @@ type RunState = {
 	pendingPosted: Set<string>;
 	pendingDone: Set<Promise<void>>;
 	finalPosts: Map<string, Promise<boolean>>;
-	cleanups: Promise<void>[];
 	stopScheduling?: () => void;
-	github: GitHubStatuses;
 	sha: string;
 };
 
@@ -151,7 +142,7 @@ function postFinal(
 ): Promise<boolean> {
 	const existing = state.finalPosts.get(post.context);
 	if (existing) return existing;
-	const posted = state.github.postStatus(post, state.sha, timeout);
+	const posted = postStatus(post, state.sha, timeout);
 	state.finalPosts.set(post.context, posted);
 	return posted;
 }
@@ -163,21 +154,21 @@ async function postShutdownStatuses(
 ): Promise<void> {
 	// A pending post must settle before a replacement for its context starts.
 	await Promise.all(state.pendingDone);
-	const remaining = deadline - Date.now();
-	if (remaining <= 0) return;
 	for (const post of shutdownPosts(
 		state.toRun,
 		completed,
 		state.pendingPosted,
 	)) {
-		postFinal(state, post, remaining);
+		if (state.finalPosts.has(post.context)) continue;
+		const remaining = deadline - Date.now();
+		if (remaining <= 0) break;
+		await postFinal(state, post, remaining);
 	}
 	await Promise.all(state.finalPosts.values());
 }
 
 function installSignalHandlers(state: RunState) {
 	const exit = () => {
-		state.github.abort();
 		killInFlightCommands();
 		killRunningChecks();
 		process.exit(130);
@@ -193,10 +184,7 @@ function installSignalHandlers(state: RunState) {
 		void (async () => {
 			try {
 				await terminateRunningChecks();
-				await Promise.all([
-					postShutdownStatuses(state, completed, deadline),
-					Promise.allSettled(state.cleanups),
-				]);
+				await postShutdownStatuses(state, completed, deadline);
 			} finally {
 				exit();
 			}
@@ -227,12 +215,10 @@ function runScheduled(
 				const { check } = command;
 				switch (command.type) {
 					case "announce": {
-						const post = state.github
-							.postPending(check, state.sha)
-							.then((posted) => {
-								if (posted) state.pendingPosted.add(`local-ci/${check.name}`);
-								else announceFailures += 1;
-							});
+						const post = postPending(check, state.sha).then((posted) => {
+							if (posted) state.pendingPosted.add(`local-ci/${check.name}`);
+							else announceFailures += 1;
+						});
 						state.pendingDone.add(post);
 						void post
 							.then(() => {
@@ -243,14 +229,7 @@ function runScheduled(
 						break;
 					}
 					case "start":
-						void runCheck(check, root, state.sha, {
-							signal: state.stop.signal,
-							deferCleanup: (cleanup) => {
-								// Observe rejection immediately, then surface it when the Run joins.
-								void cleanup.catch(() => undefined);
-								state.cleanups.push(cleanup);
-							},
-						})
+						void runCheck(check, root, state.sha, state.stop.signal)
 							.then((result) => {
 								if (state.stop.signal.aborted) return;
 								state.results.set(check.name, result);
@@ -324,15 +303,13 @@ async function runChecks(args: string[]) {
 			pendingPosted: new Set(),
 			pendingDone: new Set(),
 			finalPosts: new Map(),
-			cleanups: [],
-			github: info.github,
 			sha: info.sha,
 		};
 		installSignalHandlers(state);
 		recordSwap("stateful-installed");
 		recordSwap("early-removed");
 		stopEarlySignals();
-		const latestStatuses = await info.github.statuses(info.sha);
+		const latestStatuses = await statuses(info.sha);
 		const changed = await changedFiles(info.defaultBranch);
 		const plan = planRun(info.checks, {
 			only: options.only,
@@ -373,10 +350,9 @@ async function runChecks(args: string[]) {
 			printCheckResults(result.results, result.width);
 			printFailurePreviews(result.logs, info.sha);
 			const run = state;
-			const [posts] = await Promise.all([
-				Promise.all(result.posts.map((post) => postFinal(run, post))),
-				Promise.all(state.cleanups),
-			]);
+			const posts = await Promise.all(
+				result.posts.map((post) => postFinal(run, post)),
+			);
 			const posted = posts.filter(Boolean).length;
 			state.phase = "done";
 			const summary = postingOutcome(result, info.sha, {
@@ -399,10 +375,7 @@ async function runChecks(args: string[]) {
 		}
 	} finally {
 		if (state?.stop.signal.aborted && state.phase === "posting") {
-			await Promise.allSettled([
-				...state.finalPosts.values(),
-				...state.cleanups,
-			]);
+			await Promise.all(state.finalPosts.values());
 			process.exit(130);
 		}
 		if (state && !state.stop.signal.aborted && state.phase !== "done") {
@@ -410,10 +383,11 @@ async function runChecks(args: string[]) {
 			state.stop.abort();
 			const completed = new Map(state.results);
 			await terminateRunningChecks();
-			await Promise.all([
-				postShutdownStatuses(state, completed, Date.now() + SHUTDOWN_BUDGET_MS),
-				Promise.allSettled(state.cleanups),
-			]);
+			await postShutdownStatuses(
+				state,
+				completed,
+				Date.now() + SHUTDOWN_BUDGET_MS,
+			);
 		}
 	}
 }

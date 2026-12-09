@@ -1442,13 +1442,12 @@ exec ${REAL_GIT} "$@"
 		const ready = join(dir, "ready");
 		await mkdir(ready);
 		const postLog = join(dir, "posts.log");
-		const applyLog = join(dir, "applies.log");
-		// Every interruption request blocks beyond the shutdown deadline.
+		// Every error post blocks for 30s, far past the shutdown budget: with a
+		// per-post bound the Run would spend 3× the budget before exiting.
 		const runner = spawnCli(repo, [], {
 			READY: ready,
 			GH_POST_LOG: postLog,
 			GH_ERROR_DELAY: "30",
-			GH_APPLY_LOG: applyLog,
 		});
 		const pgidOf = async (name: string): Promise<number | undefined> => {
 			const pid = Number(await readIfPresent(join(ready, `${name}.pid`)));
@@ -1470,8 +1469,8 @@ exec ${REAL_GIT} "$@"
 			expect(posts).toContain(
 				"-f state=error -f context=local-ci/a -f description=interrupted",
 			);
-			expect(posts.match(/state=error/g)).toHaveLength(3);
-			expect(await readIfPresent(applyLog)).not.toContain("state=error");
+			// The budget ran out mid-shutdown: the later posts were skipped.
+			expect(posts.match(/state=error/g)).toHaveLength(1);
 		} finally {
 			for (const name of ["a", "b", "c"]) {
 				const pgid = await pgidOf(name);

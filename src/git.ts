@@ -28,23 +28,13 @@ export async function changedFiles(
 // path must never stall resolving it again before a post. The lookup is
 // cached as a promise, failure included, so a failed lookup is attempted
 // exactly once too.
-let originLookup: Promise<string> | undefined;
+let slugLookup: Promise<string> | undefined;
 
-function originUrl(): Promise<string> {
-	originLookup ??= git(["config", "--get", "remote.origin.url"]);
-	return originLookup;
-}
-
-export async function repoSlug(): Promise<string> {
-	return (await originUrl())
-		.replace(/^.*github\.com[/:]/, "")
-		.replace(/\.git$/, "");
-}
-
-export async function isGitHubOrigin(): Promise<boolean> {
-	return /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)[\w.-]+\/[\w.-]+$/.test(
-		await originUrl(),
+export function repoSlug(): Promise<string> {
+	slugLookup ??= git(["config", "--get", "remote.origin.url"]).then((url) =>
+		url.replace(/^.*github\.com[/:]/, "").replace(/\.git$/, ""),
 	);
+	return slugLookup;
 }
 
 function isAuthFailure(text: string) {
