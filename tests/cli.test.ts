@@ -529,8 +529,11 @@ exec ${REAL_GIT} "$@"
 		expect((await readFile(trace, "utf8")).split("\n").filter(Boolean)).toEqual(
 			["start", "end", "start", "end"],
 		);
-		expect(a.output()).toContain("another local-ci Run holds");
-		expect(b.output()).toContain("another local-ci Run holds");
+		for (const run of [a, b]) {
+			expect(run.output()).toMatch(
+				/Your Run is queued[^\n]*\nRun started after queueing for \d+\.\d+s\./,
+			);
+		}
 	});
 
 	test("--lock overrides LOCAL_CI_LOCK and --no-lock skips the wait", {
@@ -548,18 +551,18 @@ exec ${REAL_GIT} "$@"
 		let result = runCli(repo, ["--lock", other]);
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeLessThan(6000);
-		expect(result.stderr).not.toContain("another local-ci Run holds");
+		expect(result.stderr).not.toContain("Another local-ci Run holds");
 		started = Date.now();
 		result = runCli(repo, ["--no-lock"]);
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeLessThan(6000);
-		expect(result.stderr).not.toContain("another local-ci Run holds");
+		expect(result.stderr).not.toContain("Another local-ci Run holds");
 		// Without either flag the Run waits out the hold.
 		started = Date.now();
 		result = runCli(repo, [], { LOCAL_CI_LOCK: held });
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
-		expect(result.stderr).toContain("another local-ci Run holds");
+		expect(result.stderr).toContain("Another local-ci Run holds");
 		sleeper.kill("SIGKILL");
 	});
 
@@ -567,7 +570,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo();
 		const result = runCli(repo, [], { PATH: repo.fakeBin });
 		expect(result.status).toBe(1);
-		expect(result.stderr).not.toContain("another local-ci Run holds");
+		expect(result.stderr).not.toContain("Another local-ci Run holds");
 		expect(result.stderr).toContain("spawn git ENOENT");
 	});
 
