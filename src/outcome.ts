@@ -8,7 +8,7 @@ export type StatusPost = {
 	description: string;
 };
 
-function resultPost(result: Result): StatusPost {
+export function resultPost(result: Result): StatusPost {
 	const context = `local-ci/${result.check.name}`;
 	switch (result.status) {
 		case "blocked":

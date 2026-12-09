@@ -51,13 +51,13 @@ test("an empty Run is done immediately", () => {
 
 test("independent Checks announce in config order and run in parallel by default", () => {
 	let turn = start(checks({ lint: [], build: [] }), Number.POSITIVE_INFINITY);
-	expectCommands(turn, announce("lint"));
-
-	turn = step(turn.state, announced("lint"));
-	expectCommands(turn, run("lint"), announce("build"));
+	expectCommands(turn, announce("lint"), announce("build"));
 
 	turn = step(turn.state, announced("build"));
-	expectCommands(turn, run("build"));
+	expectCommands(turn);
+
+	turn = step(turn.state, announced("lint"));
+	expectCommands(turn, run("lint"), run("build"));
 
 	turn = step(turn.state, finished("build", true));
 	expect(turn.done).toBe(false);
@@ -69,10 +69,10 @@ test("independent Checks announce in config order and run in parallel by default
 
 test("jobs 1 queues an announced Check while a dependency is running", () => {
 	let turn = start(checks({ dependent: ["base"], base: [], other: [] }), 1);
-	expectCommands(turn, announce("base"));
+	expectCommands(turn, announce("base"), announce("other"));
 
 	turn = step(turn.state, announced("base"));
-	expectCommands(turn, run("base"), announce("other"));
+	expectCommands(turn, run("base"));
 
 	turn = step(turn.state, announced("other"));
 	expectCommands(turn);
@@ -106,10 +106,10 @@ test("a diamond's join waits for both branches to pass", () => {
 	expectCommands(turn, run("build"));
 
 	turn = step(turn.state, finished("build", true));
-	expectCommands(turn, announce("web"));
+	expectCommands(turn, announce("web"), announce("api"));
 
 	turn = step(turn.state, announced("web"));
-	expectCommands(turn, run("web"), announce("api"));
+	expectCommands(turn, run("web"));
 
 	turn = step(turn.state, announced("api"));
 	expectCommands(turn, run("api"));
@@ -196,19 +196,19 @@ test("a Check that becomes ready during another pending post announces and start
 		checks({ dependent: ["base"], base: [], later: [] }),
 		Number.POSITIVE_INFINITY,
 	);
-	expectCommands(turn, announce("base"));
+	expectCommands(turn, announce("base"), announce("later"));
 
 	turn = step(turn.state, announced("base"));
-	expectCommands(turn, run("base"), announce("later"));
+	expectCommands(turn, run("base"));
 
 	turn = step(turn.state, finished("base", true));
-	expectCommands(turn);
+	expectCommands(turn, announce("dependent"));
 
 	turn = step(turn.state, announced("later"));
-	expectCommands(turn, run("later"), announce("dependent"));
+	expectCommands(turn);
 
 	turn = step(turn.state, announced("dependent"));
-	expectCommands(turn, run("dependent"));
+	expectCommands(turn, run("dependent"), run("later"));
 
 	turn = step(turn.state, finished("later", true));
 	expectCommands(turn);
@@ -224,8 +224,9 @@ test("an interruption stops starts and announcements even as work settles", () =
 		Number.POSITIVE_INFINITY,
 	);
 
+	expectCommands(turn, announce("base"), announce("later"));
 	turn = step(turn.state, announced("base"));
-	expectCommands(turn, run("base"), announce("later"));
+	expectCommands(turn, run("base"));
 
 	turn = step(turn.state, { type: "interrupted" });
 	expectCommands(turn);

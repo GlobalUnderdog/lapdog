@@ -1206,14 +1206,15 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "local-ci-mc42-")),
 			"posts.log",
 		);
-		// Every post takes 2s, so the first result post is still in flight
-		// when its request appears in the log.
+		// Wait until both result requests are in flight and no Check is running.
 		const runner = spawnCli(repo, [], {
 			GH_POST_LOG: postLog,
 			GH_POST_DELAY: "2",
 		});
-		await waitUntil(async () =>
-			(await readIfPresent(postLog)).includes("state=success"),
+		await waitUntil(
+			async () =>
+				((await readIfPresent(postLog)).match(/state=success/g)?.length ??
+					0) === 2,
 		);
 		runner.child.kill("SIGTERM");
 		expect(await runner.exited).toBe(130);
@@ -1224,7 +1225,7 @@ exec ${REAL_GIT} "$@"
 		expect(posts).not.toContain("state=error");
 	});
 
-	test("a signal while a pending post is in flight lets it settle, then posts the interruption", {
+	test("a signal waits for every in-flight pending post before posting interruptions", {
 		timeout: 30000,
 	}, async () => {
 		const repo = await makeRepo(
@@ -1242,25 +1243,25 @@ exec ${REAL_GIT} "$@"
 			GH_PENDING_DELAY: "3",
 		});
 		try {
-			// The first pending post is logged while still in flight.
-			await waitUntil(async () =>
-				(await readIfPresent(postLog)).includes("state=pending"),
+			await waitUntil(
+				async () =>
+					((await readIfPresent(postLog)).match(/state=pending/g)?.length ??
+						0) === 2,
 			);
 			runner.child.kill("SIGTERM");
 			expect(await runner.exited).toBe(130);
-			// Leave room for an orphaned request (the defect) to land late.
-			await sleep(3500);
 			const applies = await readIfPresent(applyLog);
-			const pendingA = applies.indexOf(
-				"-f state=pending -f context=local-ci/a",
-			);
-			const errorA = applies.indexOf("-f state=error -f context=local-ci/a");
-			expect(pendingA).toBeGreaterThanOrEqual(0);
-			expect(errorA).toBeGreaterThan(pendingA);
-			// b never announced itself, so it gets no status at all.
-			expect(applies).not.toContain("local-ci/b");
-			const posts = await readFile(postLog, "utf8");
-			expect(posts).not.toContain("local-ci/b");
+			for (const name of ["a", "b"]) {
+				const pending = applies.indexOf(
+					`state=pending -f context=local-ci/${name}`,
+				);
+				const interrupted = applies.indexOf(
+					`state=error -f context=local-ci/${name}`,
+				);
+				expect(pending).toBeGreaterThanOrEqual(0);
+				expect(interrupted).toBeGreaterThan(pending);
+			}
+			expect(applies).not.toContain("state=success");
 		} finally {
 			runner.child.kill("SIGKILL");
 		}
@@ -1282,20 +1283,21 @@ exec ${REAL_GIT} "$@"
 		await mkdir(ready);
 		const trace = join(dir, "trace.log");
 		const postLog = join(dir, "posts.log");
+		const applyLog = join(dir, "applies.log");
 		const runner = spawnCli(repo, [], {
 			READY: ready,
 			TRACE: trace,
 			GH_POST_LOG: postLog,
+			GH_APPLY_LOG: applyLog,
+			GH_POST_DELAY: "1",
 		});
 		try {
-			// quick finished (its marker landed) while slow still runs.
 			await waitUntil(
 				async () =>
-					(await readIfPresent(trace)).includes("quick-done") &&
-					existsSync(join(ready, "slow.pid")),
+					(await readIfPresent(postLog)).includes(
+						"state=success -f context=local-ci/quick",
+					) && existsSync(join(ready, "slow.pid")),
 			);
-			// Let the completed Check's result register before signaling.
-			await sleep(300);
 			runner.child.kill("SIGTERM");
 			expect(await runner.exited).toBe(130);
 			const posts = await readFile(postLog, "utf8");
@@ -1304,6 +1306,12 @@ exec ${REAL_GIT} "$@"
 			);
 			expect(posts).toContain(
 				"-f state=error -f context=local-ci/slow -f description=interrupted",
+			);
+			expect(
+				posts.match(/state=success -f context=local-ci\/quick/g),
+			).toHaveLength(1);
+			expect(await readIfPresent(applyLog)).toContain(
+				"state=success -f context=local-ci/quick",
 			);
 			// quick's pending was replaced by its result, in order.
 			expect(
@@ -1434,12 +1442,13 @@ exec ${REAL_GIT} "$@"
 		const ready = join(dir, "ready");
 		await mkdir(ready);
 		const postLog = join(dir, "posts.log");
-		// Every error post blocks for 30s, far past the shutdown budget: with a
-		// per-post bound the Run would spend 3× the budget before exiting.
+		const applyLog = join(dir, "applies.log");
+		// Every interruption request blocks beyond the shutdown deadline.
 		const runner = spawnCli(repo, [], {
 			READY: ready,
 			GH_POST_LOG: postLog,
 			GH_ERROR_DELAY: "30",
+			GH_APPLY_LOG: applyLog,
 		});
 		const pgidOf = async (name: string): Promise<number | undefined> => {
 			const pid = Number(await readIfPresent(join(ready, `${name}.pid`)));
@@ -1461,8 +1470,8 @@ exec ${REAL_GIT} "$@"
 			expect(posts).toContain(
 				"-f state=error -f context=local-ci/a -f description=interrupted",
 			);
-			// The budget ran out mid-shutdown: the later posts were skipped.
-			expect(posts.match(/state=error/g)).toHaveLength(1);
+			expect(posts.match(/state=error/g)).toHaveLength(3);
+			expect(await readIfPresent(applyLog)).not.toContain("state=error");
 		} finally {
 			for (const name of ["a", "b", "c"]) {
 				const pgid = await pgidOf(name);
@@ -1764,8 +1773,6 @@ exec ${REAL_GIT} "$@"
 	});
 
 	test("a dependent that becomes ready while later pending posts are in flight runs and posts once", async () => {
-		// base finishes during later's slow pending post, after the announce
-		// pass has already skipped dependent as not ready.
 		const repo = await makeRepo(`checks:
   - name: dependent
     command: echo ran >> "$RUN_LOG"

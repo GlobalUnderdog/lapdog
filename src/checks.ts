@@ -24,6 +24,18 @@ export type Result = {
 const running = new Set<ChildProcess>();
 const KILL_GRACE_MS = 100;
 
+export function killRunningChecks(): void {
+	for (const child of running) signalCheck(child, "SIGKILL");
+}
+
+function signalCheck(child: ChildProcess, signal: NodeJS.Signals): void {
+	try {
+		if (child.pid) process.kill(-child.pid, signal);
+	} catch {
+		/* already exited */
+	}
+}
+
 // Stops every running Check and resolves only once they are all gone:
 // SIGTERM to each process group, SIGKILL to whatever survives the grace
 // period (a Check may ignore SIGTERM), then wait for every exit.
@@ -39,24 +51,13 @@ export async function terminateRunningChecks(): Promise<void> {
 				});
 			}),
 	);
-	for (const child of children) {
-		try {
-			if (child.pid) process.kill(-child.pid, "SIGTERM");
-		} catch {
-			/* already exited */
-		}
-	}
+	for (const child of children) signalCheck(child, "SIGTERM");
 	await Promise.race([
 		Promise.all(closes),
 		new Promise((resolve) => setTimeout(resolve, KILL_GRACE_MS)),
 	]);
 	for (const child of children) {
-		if (exited.has(child)) continue;
-		try {
-			if (child.pid) process.kill(-child.pid, "SIGKILL");
-		} catch {
-			/* already exited */
-		}
+		if (!exited.has(child)) signalCheck(child, "SIGKILL");
 	}
 	await Promise.all(closes);
 }
@@ -122,6 +123,10 @@ export async function runCheck(
 	check: Check,
 	root: string,
 	sha = "HEAD",
+	options?: {
+		signal: AbortSignal;
+		deferCleanup: (cleanup: Promise<void>) => void;
+	},
 ): Promise<Result> {
 	const start = Date.now();
 	console.error(`running ${check.name}…`);
@@ -142,12 +147,18 @@ export async function runCheck(
 				log: `local-ci: ${error instanceof Error ? error.message : String(error)}\n`,
 			};
 		}
+		if (options?.signal.aborted) {
+			await rm(copyDir, { recursive: true, force: true });
+			options.signal.throwIfAborted();
+		}
 		cwd = copyDir;
 	}
 	const result = await spawnCheck(check, cwd, root, start);
 	if (copyDir !== undefined) {
 		if (result.status === "passed") {
-			await rm(copyDir, { recursive: true, force: true });
+			const cleanup = rm(copyDir, { recursive: true, force: true });
+			if (options) options.deferCleanup(cleanup);
+			else await cleanup;
 		} else {
 			const log = result.log ?? "";
 			result.log = `${log}${log === "" || log.endsWith("\n") ? "" : "\n"}local-ci: copy of ${check.copy} kept in ${copyDir}\n`;
