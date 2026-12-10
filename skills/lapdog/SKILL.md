@@ -1,0 +1,58 @@
+---
+
+name: lapdog
+description: Runs a pull request's Checks on this machine with `lapdog checks` and posts each result to GitHub as a Commit Status. Use after committing on a PR branch in a repo with `lapdog.yml`, when a `lapdog/<check>` status failed, or when adding or changing a Check.
+---
+
+# lapdog
+
+`lapdog checks` pushes the current branch, runs every Check in `lapdog.yml`, and posts one Commit Status, `lapdog/<check>`, per Check to the pushed commit. It is installed as a dev dependency, so run it through the package manager: `pnpm exec lapdog checks` or `npx lapdog checks`.
+
+## Run after each commit
+
+```sh
+git commit -am "Reject empty password"
+pnpm exec lapdog checks
+```
+
+Exit 0 means every Check passed. Wait for the Run to finish: it exits once every Check has finished or hit its timeout.
+
+## Fix a failed Check
+
+1. Read the failure preview on stdout, or the full log it names: `.git/lapdog/logs/<sha>/<check>.log`.
+2. Fix the code and commit. A new commit is a new SHA, so every Check runs again.
+3. Run `lapdog checks` again, or `lapdog checks --only <check>` to run that Check and the Checks it depends on.
+
+## Add or change a Check
+
+Edit `lapdog.yml` at the repository root, commit, and run `lapdog checks`:
+
+```yaml
+timeout: 60 # seconds per Check; optional
+jobs: 3 # Checks at once; optional; default all at once
+checks:
+  - name: lint # posts Commit Status lapdog/lint
+    command: pnpm lint
+  - name: unit
+    command: pnpm test
+    depends_on: [lint] # optional; runs only after lint passes
+    run_if_changed: ["src/**"] # optional; runs only when a matching file changed
+  - name: example
+    command: pnpm install --frozen-lockfile && pnpm test
+    copy: examples/app # optional; runs in a fresh copy of only this folder's committed files
+```
+
+A `copy` Check runs outside the worktree; reach the repository's scripts through `$LAPDOG_ROOT`.
+
+An invalid file exits 1 with one line per problem, each naming the fix.
+
+## Gotchas
+
+- **Commit first.** The Run needs a Clean Tree: any uncommitted or untracked file stops it before anything runs.
+- **It pushes.** It pushes the current branch (never with force) and refuses to run on the default branch. Start on a feature branch: `git switch -c <branch>`.
+- **It posts with your `gh` login.** Run `gh auth login` once on the machine.
+- **Same commit, same results.** Checks that already passed on this SHA are skipped. Commit a fix to rerun; `--force` reruns a passed Check only to rule out a flaky pass.
+- **A killed Run leaves `running…`.** SIGKILL (tool aborts send it), a crash, or power loss cannot post `interrupted`, so the Check stays pending on GitHub. Run `lapdog checks` again: a pending Check is not a passed one, so it reruns. Never post Commit Statuses by hand.
+- **It waits its turn.** Runs serialize on a lock file — `~/.cache/lapdog.lock` by default; `$LAPDOG_LOCK` or `--lock` moves it, `--no-lock` skips the wait. Two worktrees running `lapdog checks` at once run one after the other; Ctrl-C while waiting exits 130 without touching the other Run.
+
+Run `lapdog checks --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/GlobalUnderdog/lapdog/blob/main/docs/context/usage.md).

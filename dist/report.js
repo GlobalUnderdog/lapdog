@@ -24,6 +24,6 @@ export function printFailurePreviews(results, sha) {
         else {
             console.log(`\n${result.check.name} output:\n${log}`);
         }
-        console.log(`full log: .git/local-ci/logs/${sha.slice(0, 7)}/${result.check.name}.log`);
+        console.log(`full log: .git/lapdog/logs/${sha.slice(0, 7)}/${result.check.name}.log`);
     }
 }

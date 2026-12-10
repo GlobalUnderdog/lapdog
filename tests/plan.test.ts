@@ -95,7 +95,7 @@ test.each([
 	const plan = planRun(checks, {
 		only: scenario.only,
 		force: scenario.force ?? false,
-		passed: new Set(scenario.passed?.map((name) => `local-ci/${name}`)),
+		passed: new Set(scenario.passed?.map((name) => `lapdog/${name}`)),
 		changed: scenario.changed,
 	});
 

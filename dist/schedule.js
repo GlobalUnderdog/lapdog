@@ -1,55 +1,10 @@
-// The Run's job limit: --jobs wins, then local-ci.yml's jobs, else every
+// The Run's job limit: --jobs wins, then lapdog.yml's jobs, else every
 // ready Check runs at once.
 export function resolveJobs(cliJobs, configJobs) {
     return cliJobs ?? configJobs ?? Number.POSITIVE_INFINITY;
 }
-function advance(state, phases, announcedIndex = -1) {
+function advance(state, phases) {
     const commands = [];
-    const finish = (done) => ({
-        state: { ...state, phases, done },
-        commands,
-        done,
-    });
-    const announceFrom = (index) => {
-        for (const check of state.run.slice(index)) {
-            if (phases.has(check.name))
-                continue;
-            if (check.depends_on.every((name) => phases.get(name) === "passed")) {
-                phases.set(check.name, "announcing");
-                commands.push({ type: "announce", check });
-                return true;
-            }
-        }
-        return false;
-    };
-    let running = [...phases.values()].filter((phase) => phase === "running").length;
-    const startCheck = (check) => {
-        if (running >= state.jobs)
-            return;
-        phases.set(check.name, "running");
-        running += 1;
-        commands.push({ type: "start", check });
-    };
-    const startWaiting = () => {
-        for (const check of state.run) {
-            if (running >= state.jobs)
-                break;
-            if (phases.get(check.name) === "announced")
-                startCheck(check);
-        }
-    };
-    const justAnnounced = state.run[announcedIndex];
-    if (justAnnounced) {
-        startCheck(justAnnounced);
-        // Finish the current pass through the list before revisiting Checks
-        // that became ready while a pending post was in flight.
-        if (announceFrom(announcedIndex + 1))
-            return finish(false);
-        startWaiting();
-    }
-    else if ([...phases.values()].includes("announcing")) {
-        return finish(false);
-    }
     // Wait for every direct dependency so the block command includes all
     // blockers. Repeat because a newly blocked Check can block an earlier one.
     let foundBlock;
@@ -69,10 +24,29 @@ function advance(state, phases, announcedIndex = -1) {
             foundBlock = true;
         }
     } while (foundBlock);
-    if (announceFrom(0))
-        return finish(false);
-    startWaiting();
-    return finish(running === 0);
+    let slots = state.jobs -
+        [...phases.values()].filter((phase) => phase === "running").length;
+    for (const check of state.run) {
+        if (!phases.has(check.name) &&
+            check.depends_on.every((name) => phases.get(name) === "passed")) {
+            phases.set(check.name, "announcing");
+            commands.push({ type: "announce", check });
+        }
+        // Pending requests can settle out of order. Give the first ready
+        // Check in config order the next slot once its request settles.
+        if (phases.get(check.name) === "announcing")
+            slots = 0;
+        if (slots > 0 && phases.get(check.name) === "announced") {
+            phases.set(check.name, "running");
+            commands.push({ type: "start", check });
+            slots -= 1;
+        }
+    }
+    const done = state.run.every((check) => {
+        const phase = phases.get(check.name);
+        return phase === "passed" || phase === "failed" || phase === "blocked";
+    });
+    return { state: { ...state, phases, done }, commands, done };
 }
 export function start(run, jobs) {
     const phases = new Map();
@@ -87,7 +61,7 @@ export function step(state, event) {
         state.phases.get(event.name) === "announcing") {
         const phases = new Map(state.phases);
         phases.set(event.name, "announced");
-        return advance(state, phases, state.run.findIndex((check) => check.name === event.name));
+        return advance(state, phases);
     }
     if (event.type === "finished" && state.phases.get(event.name) === "running") {
         const phases = new Map(state.phases);

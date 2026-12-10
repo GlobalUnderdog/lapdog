@@ -64,7 +64,7 @@ function repositoryPath(path: string): string {
 
 export async function runScreens(args: string[]) {
 	const options = new Command()
-		.name("local-ci screens")
+		.name("lapdog screens")
 		.description(
 			"Compare Storybook screenshots and report changes on a pull request",
 		)

@@ -13,9 +13,9 @@ function isCommitStatus(value) {
             value.state === "failure" ||
             value.state === "error") &&
         typeof value.context === "string" &&
-        value.context.startsWith("local-ci/"));
+        value.context.startsWith("lapdog/"));
 }
-// Latest local-ci/* state per context; first entry wins, since GitHub lists
+// Latest lapdog/* state per context; first entry wins, since GitHub lists
 // newest first. The top-level combined state is ignored.
 export async function statuses(sha) {
     try {
@@ -43,7 +43,7 @@ export async function statuses(sha) {
 }
 export function postPending(check, sha) {
     return postStatus({
-        context: `local-ci/${check.name}`,
+        context: `lapdog/${check.name}`,
         state: "pending",
         description: "running…",
     }, sha);
@@ -66,16 +66,8 @@ export async function postStatus(post, sha, timeout = POST_TIMEOUT_MS) {
     }
     catch {
         if (state !== "error") {
-            console.error(`error: failed to post Commit Status ${context} to GitHub; run gh auth login, then local-ci`);
+            console.error(`error: failed to post Commit Status ${context} to GitHub; run gh auth login, then lapdog`);
         }
         return false;
     }
-}
-export async function postResults(posts, sha) {
-    let posted = 0;
-    for (const post of posts) {
-        if (await postStatus(post, sha))
-            posted += 1;
-    }
-    return { posted, failures: posts.length - posted };
 }

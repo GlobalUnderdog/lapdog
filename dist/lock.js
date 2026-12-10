@@ -4,15 +4,15 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-// LOCAL_CI_LOCK moves the default lock file; LOCAL_CI_LOCK_HELD marks the
+// LAPDOG_LOCK moves the default lock file; LAPDOG_LOCK_HELD marks the
 // re-exec'd child so it does not take the lock again (and a Check that runs
-// local-ci recursively does not deadlock on its own Run's lock).
-export const LOCK_ENV = "LOCAL_CI_LOCK";
-const LOCK_HELD_ENV = "LOCAL_CI_LOCK_HELD";
-const QUEUED_AT_ENV = "LOCAL_CI_QUEUED_AT";
+// lapdog recursively does not deadlock on its own Run's lock).
+export const LOCK_ENV = "LAPDOG_LOCK";
+const LOCK_HELD_ENV = "LAPDOG_LOCK_HELD";
+const QUEUED_AT_ENV = "LAPDOG_QUEUED_AT";
 export function resolveLockPath(cliLock, env = process.env, home = homedir()) {
     // An empty env value means unset; --lock "" is rejected at parse time.
-    const raw = cliLock ?? (env[LOCK_ENV] || "~/.cache/local-ci.lock");
+    const raw = cliLock ?? (env[LOCK_ENV] || "~/.cache/lapdog.lock");
     if (raw === "~")
         return home;
     return raw.startsWith("~/") ? join(home, raw.slice(2)) : raw;
@@ -61,8 +61,8 @@ export async function lockAndReExec(args, options) {
         return; // no flock on PATH; Runs don't wait
     const queuedAt = probe.status === 0 ? undefined : Date.now();
     if (queuedAt !== undefined)
-        console.error(`Another local-ci Run holds ${lockPath}. Your Run is queued and will start when the lock is available. (--no-lock skips the wait)`);
-    const bin = fileURLToPath(new URL("../bin/local-ci.js", import.meta.url));
+        console.error(`Another lapdog Run holds ${lockPath}. Your Run is queued and will start when the lock is available. (--no-lock skips the wait)`);
+    const bin = fileURLToPath(new URL("../bin/lapdog.js", import.meta.url));
     // The wrapper ignores the Run's signals before exec, and ignored
     // dispositions survive exec, so flock outlives a forwarded signal and
     // keeps reaping the Run; the Run's own handlers (installed fresh in the

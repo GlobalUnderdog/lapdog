@@ -2,13 +2,24 @@ import { appendFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
-import { type Result, runCheck, terminateRunningChecks } from "./checks.js";
+import {
+	killRunningChecks,
+	type Result,
+	runCheck,
+	terminateRunningChecks,
+} from "./checks.js";
 import { type Options, parseArgs, ROOT_HELP, validateOnly } from "./cli.js";
 import { type Check, loadChecks } from "./config.js";
 import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
-import { postPending, postResults, postStatus, statuses } from "./github.js";
+import { postPending, postStatus, statuses } from "./github.js";
 import { lockAndReExec } from "./lock.js";
-import { outcome, postingOutcome, shutdownPosts } from "./outcome.js";
+import {
+	outcome,
+	postingOutcome,
+	resultPost,
+	type StatusPost,
+	shutdownPosts,
+} from "./outcome.js";
 import { planRun } from "./plan.js";
 import {
 	command,
@@ -28,7 +39,7 @@ async function preflight(options: Options) {
 			.map((line) => line.slice(3))
 			.join(", ");
 		throw new Error(
-			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then local-ci`,
+			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then lapdog`,
 		);
 	}
 	const branch = await git(["branch", "--show-current"]);
@@ -42,12 +53,12 @@ async function preflight(options: Options) {
 	}
 	if (branch === defaultBranch)
 		throw new Error(
-			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then local-ci`,
+			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then lapdog`,
 		);
 	try {
 		await command(["gh", "auth", "token"]);
 	} catch {
-		throw new Error("error: no GitHub token; run gh auth login, then local-ci");
+		throw new Error("error: no GitHub token; run gh auth login, then lapdog");
 	}
 	const config = await loadChecks();
 	const sha = await git(["rev-parse", "HEAD"]);
@@ -56,7 +67,7 @@ async function preflight(options: Options) {
 			await command(["gh", "api", `repos/${await repoSlug()}/commits/${sha}`]);
 		} catch {
 			throw new Error(
-				`error: ${sha.slice(0, 7)} is not on GitHub; run local-ci without --no-push`,
+				`error: ${sha.slice(0, 7)} is not on GitHub; run lapdog without --no-push`,
 			);
 		}
 	}
@@ -99,7 +110,7 @@ function installEarlySignalHandlers(): () => void {
 // stateful handler is installed before the early one is removed and no
 // stretch runs on Node's default signal behavior.
 function recordSwap(step: string): void {
-	const log = process.env.LOCAL_CI_SWAP_LOG;
+	const log = process.env.LAPDOG_SWAP_LOG;
 	if (!log) return;
 	try {
 		appendFileSync(log, `${step}\n`);
@@ -112,75 +123,72 @@ function recordSwap(step: string): void {
 // cannot spend one per-post timeout per blocked post before exiting 130.
 const SHUTDOWN_BUDGET_MS = 10_000;
 
-// Signal contract: the first SIGINT/SIGTERM stops the scheduler — no
-// un-started Check begins — waits for the in-flight pending post (so it
-// cannot land after the status that replaces it), kills the running Checks
-// (SIGTERM, then SIGKILL, awaited), and gives every Check that posted
-// pending either its final result (if it completed) or error/interrupted,
-// then exits 130. A signal while results post lets the in-flight posts
-// finish (they are final) and exits 130 without extra error posts. A second
-// signal force-exits 130 at once, skipping the remaining best-effort posts.
-// Handlers stay installed until exit.
 type RunState = {
 	phase: "running" | "posting" | "done";
-	interrupted: boolean;
+	stop: AbortController;
 	toRun: Check[];
 	results: Map<string, Result>;
 	pendingPosted: Set<string>;
-	pendingDone: Promise<void>;
+	pendingDone: Set<Promise<void>>;
+	finalPosts: Map<string, Promise<boolean>>;
 	stopScheduling?: () => void;
 	sha: string;
 };
+
+function postFinal(
+	state: RunState,
+	post: StatusPost,
+	timeout?: number,
+): Promise<boolean> {
+	const existing = state.finalPosts.get(post.context);
+	if (existing) return existing;
+	const posted = postStatus(post, state.sha, timeout);
+	state.finalPosts.set(post.context, posted);
+	return posted;
+}
 
 async function postShutdownStatuses(
 	state: RunState,
 	completed: Map<string, Result>,
 	deadline: number,
 ): Promise<void> {
+	// A pending post must settle before a replacement for its context starts.
+	await Promise.all(state.pendingDone);
 	for (const post of shutdownPosts(
 		state.toRun,
 		completed,
 		state.pendingPosted,
 	)) {
+		if (state.finalPosts.has(post.context)) continue;
 		const remaining = deadline - Date.now();
-		if (remaining <= 0) return;
-		await postStatus(post, state.sha, remaining);
+		if (remaining <= 0) break;
+		await postFinal(state, post, remaining);
 	}
+	await Promise.all(state.finalPosts.values());
 }
 
 function installSignalHandlers(state: RunState) {
-	const onSignal = () => {
-		// A second signal force-exits at once: the in-flight gh call is
-		// killed (so it cannot apply a status after the exit) and the
-		// remaining best-effort posts are skipped.
-		if (state.interrupted) {
-			killInFlightCommands();
-			process.exit(130);
-		}
-		state.interrupted = true;
-		if (state.phase === "running") {
-			state.stopScheduling?.();
-			// What finished before the signal: results recorded later belong
-			// to Checks the shutdown killed, which read as interrupted.
-			const completed = new Map(state.results);
-			const deadline = Date.now() + SHUTDOWN_BUDGET_MS;
-			void (async () => {
-				try {
-					// Serialize with pending posting: the in-flight pending
-					// post settles before any status that replaces it.
-					await state.pendingDone;
-					await terminateRunningChecks();
-					await postShutdownStatuses(state, completed, deadline);
-				} finally {
-					killInFlightCommands();
-					process.exit(130);
-				}
-			})();
-			return;
-		}
-		if (state.phase === "posting") return; // main() exits 130 after posting
+	const exit = () => {
 		killInFlightCommands();
+		killRunningChecks();
 		process.exit(130);
+	};
+	const onSignal = () => {
+		if (state.stop.signal.aborted || state.phase === "done") exit();
+		state.stop.abort();
+		const deadline = Date.now() + SHUTDOWN_BUDGET_MS;
+		setTimeout(exit, SHUTDOWN_BUDGET_MS).unref();
+		if (state.phase === "posting") return; // main() exits 130 after posting
+		state.stopScheduling?.();
+		const completed = new Map(state.results);
+		void (async () => {
+			try {
+				await terminateRunningChecks();
+				await postShutdownStatuses(state, completed, deadline);
+			} finally {
+				exit();
+			}
+		})();
 	};
 	process.on("SIGINT", onSignal);
 	process.on("SIGTERM", onSignal);
@@ -208,19 +216,24 @@ function runScheduled(
 				switch (command.type) {
 					case "announce": {
 						const post = postPending(check, state.sha).then((posted) => {
-							if (posted) state.pendingPosted.add(`local-ci/${check.name}`);
+							if (posted) state.pendingPosted.add(`lapdog/${check.name}`);
 							else announceFailures += 1;
 						});
-						state.pendingDone = post;
+						state.pendingDone.add(post);
 						void post
-							.then(() => dispatch({ type: "announced", name: check.name }))
+							.then(() => {
+								state.pendingDone.delete(post);
+								dispatch({ type: "announced", name: check.name });
+							})
 							.catch(reject);
 						break;
 					}
 					case "start":
-						void runCheck(check, root, state.sha)
+						void runCheck(check, root, state.sha, state.stop.signal)
 							.then((result) => {
+								if (state.stop.signal.aborted) return;
 								state.results.set(check.name, result);
+								void postFinal(state, resultPost(result));
 								dispatch({
 									type: "finished",
 									name: check.name,
@@ -284,11 +297,12 @@ async function runChecks(args: string[]) {
 		// signal behavior.
 		state = {
 			phase: "running",
-			interrupted: false,
+			stop: new AbortController(),
 			toRun: [],
 			results: new Map(),
 			pendingPosted: new Set(),
-			pendingDone: Promise.resolve(),
+			pendingDone: new Set(),
+			finalPosts: new Map(),
 			sha: info.sha,
 		};
 		installSignalHandlers(state);
@@ -309,23 +323,23 @@ async function runChecks(args: string[]) {
 		});
 		state.toRun = plan.run;
 		for (const check of plan.run) {
-			const status = latestStatuses.get(`local-ci/${check.name}`);
+			const status = latestStatuses.get(`lapdog/${check.name}`);
 			if (status?.state === "pending" || status?.state === "error")
 				console.error(
 					`${check.name}  latest status on GitHub is ${status.state} (${status.description}); running it again`,
 				);
 		}
 		const gitDir = await resolveGitDir();
-		const logDir = join(gitDir, "local-ci", "logs", info.sha.slice(0, 7));
+		const logDir = join(gitDir, "lapdog", "logs", info.sha.slice(0, 7));
 		await mkdir(logDir, { recursive: true });
-		if (state.interrupted) return;
+		if (state.stop.signal.aborted) return;
 		const { results: ran, announceFailures } = await runScheduled(
 			plan.run,
 			state,
 			resolveJobs(options.jobs, info.jobs),
 			process.cwd(),
 		);
-		if (state.interrupted) return; // the signal handler posts and exits 130
+		if (state.stop.signal.aborted) return; // the signal handler posts and exits 130
 		state.phase = "posting";
 		const result = outcome(plan, ran, info.sha);
 		for (const log of result.logs) {
@@ -335,19 +349,24 @@ async function runChecks(args: string[]) {
 		if (result.message === undefined) {
 			printCheckResults(result.results, result.width);
 			printFailurePreviews(result.logs, info.sha);
-			const posting = await postResults(result.posts, info.sha);
+			const run = state;
+			const posts = await Promise.all(
+				result.posts.map((post) => postFinal(run, post)),
+			);
+			const posted = posts.filter(Boolean).length;
 			state.phase = "done";
 			const summary = postingOutcome(result, info.sha, {
-				posted: posting.posted,
+				posted,
 				pendingFailures: announceFailures,
-				finalFailures: posting.failures,
+				finalFailures: posts.length - posted,
 			});
 			if (summary.message !== undefined) console.log(summary.message);
 			exitCode = summary.exitCode;
 		} else {
+			state.phase = "done";
 			console.log(result.message);
 		}
-		if (state.interrupted) process.exit(130);
+		if (state.stop.signal.aborted) process.exit(130);
 		process.exitCode = exitCode;
 	} catch (error) {
 		if (errorMessage(error) !== "ARGUMENT_ERROR") {
@@ -355,10 +374,18 @@ async function runChecks(args: string[]) {
 			process.exitCode = 1;
 		}
 	} finally {
-		if (state && !state.interrupted && state.phase !== "done") {
+		if (state?.stop.signal.aborted && state.phase === "posting") {
+			await Promise.all(state.finalPosts.values());
+			process.exit(130);
+		}
+		if (state && !state.stop.signal.aborted && state.phase !== "done") {
+			state.stopScheduling?.();
+			state.stop.abort();
+			const completed = new Map(state.results);
+			await terminateRunningChecks();
 			await postShutdownStatuses(
 				state,
-				state.results,
+				completed,
 				Date.now() + SHUTDOWN_BUDGET_MS,
 			);
 		}

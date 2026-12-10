@@ -17,7 +17,7 @@ export function formatConfigError(error) {
         const path = formatPath(issue.path);
         return path === "" ? issue.message : `${path}: ${issue.message}`;
     });
-    return ["error: local-ci.yml is invalid", ...lines].join("\n");
+    return ["error: lapdog.yml is invalid", ...lines].join("\n");
 }
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const NameSchema = z
@@ -153,7 +153,7 @@ function validateGraph(config, ctx) {
     for (const check of config.checks)
         visit(check.name);
 }
-const CONFIG_FIELDS = "local-ci.yml must be a map of timeout, jobs, and checks";
+const CONFIG_FIELDS = "lapdog.yml must be a map of timeout, jobs, and checks";
 const ConfigInputSchema = z.strictObject({
     timeout: TimeoutSchema.default(60),
     jobs: JobsSchema.optional(),
@@ -183,14 +183,14 @@ function isRecord(value) {
 export async function loadChecks() {
     let doc;
     try {
-        doc = YAML.parse(await readFile("local-ci.yml", "utf8"));
+        doc = YAML.parse(await readFile("lapdog.yml", "utf8"));
     }
     catch {
-        throw new Error("error: local-ci.yml: invalid YAML");
+        throw new Error("error: lapdog.yml: invalid YAML");
     }
     // v0.1.0 wrote checks as a map of name to command; that form is gone.
     if (isRecord(doc) && isRecord(doc.checks))
-        throw new Error("error: local-ci.yml: checks must be a list; see usage.md for the list form");
+        throw new Error("error: lapdog.yml: checks must be a list; see usage.md for the list form");
     const parsed = ConfigSchema.safeParse(doc);
     if (!parsed.success)
         throw new Error(formatConfigError(parsed.error));

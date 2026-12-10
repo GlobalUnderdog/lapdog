@@ -41,7 +41,7 @@ function repositoryPath(path) {
 }
 export async function runScreens(args) {
     const options = new Command()
-        .name("local-ci screens")
+        .name("lapdog screens")
         .description("Compare Storybook screenshots and report changes on a pull request")
         .option("--head <ref>", "commit to compare", "HEAD")
         .option("--base <ref>", "base commit (default: merge-base with origin/main)")

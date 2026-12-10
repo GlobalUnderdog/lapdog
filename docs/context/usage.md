@@ -1,10 +1,10 @@
-# `local-ci` Usage
+# `lapdog` Usage
 
-The Author commits and runs `local-ci checks`. The Runner checks for a Clean Tree, pushes the current branch, runs every Check in `local-ci.yml`, and posts one Commit Status per Check to GitHub. While Checks run, each one shows as `pending` (`running…`) on GitHub; the result replaces it when the Check finishes. It exits 0 only if every Check passed.
+The Author commits and runs `lapdog checks`. The Runner checks for a Clean Tree, pushes the current branch, runs every Check in `lapdog.yml`, and posts one Commit Status per Check to GitHub. While Checks run, each one shows as `pending` (`running…`) on GitHub; the result replaces it when the Check finishes. It exits 0 only if every Check passed.
 
 ```console
 $ git commit -m "Add login form"
-$ local-ci checks
+$ lapdog checks
 ```
 
 ---
@@ -12,8 +12,8 @@ $ local-ci checks
 ## Install
 
 ```console
-$ pnpm add -D github:GlobalUnderdog/local-ci#v1.0.0
-$ pnpm add -D github:GlobalUnderdog/local-ci#release
+$ pnpm add -D github:GlobalUnderdog/lapdog#v2.0.0
+$ pnpm add -D github:GlobalUnderdog/lapdog#release
 ```
 
 Install a newer tag to upgrade. `main` carries source only, so installs come from the `release` branch tags.
@@ -24,7 +24,7 @@ The Runner needs `git` and `gh` on PATH. Checks run in the Author's normal shell
 
 ## Configure Checks
 
-`local-ci.yml` at the repository root lists Checks under `checks`; each Check has a `name` and a shell `command`, and the name becomes the Commit Status `local-ci/<name>`. List order matters: it is the output order, and among Checks that are ready at the same time, the start order.
+`lapdog.yml` at the repository root lists Checks under `checks`; each Check has a `name` and a shell `command`, and the name becomes the Commit Status `lapdog/<name>`. List order matters: it is the output order, and among Checks that are ready at the same time, the start order.
 
 ```yaml
 timeout: 60 # seconds one Check may run; optional; default 60
@@ -53,23 +53,23 @@ A Check that exceeds its timeout is killed and fails; its line shows `timeout` i
 
 `run_if_changed` is an optional non-empty list of GitHub Actions-style path globs. The Check runs only when a changed file matches; patterns beginning with `!` exclude paths after inclusions. Globs match dotfiles, such as `.github/**`. A path-skipped Check prints `skipped  no matching changes` and posts a successful status with that description. Changes are computed from the merge base with `origin/<default-branch>` without fetching; if no merge base exists, every Check runs.
 
-`copy` is an optional folder path, relative to the repository root. Before the command starts, local-ci extracts that folder as committed at the tested commit (`git archive <sha>:<path>`) into a fresh temporary directory and runs the command there. The copy holds only the folder's committed files: no ignored files such as `node_modules` or build output, and nothing from the rest of the repository, so the Check proves the folder works on its own. When the Check passes, the copy is deleted. When it fails or times out, the copy is kept and the last line of its log reads `local-ci: copy of <path> kept in <dir>`. A path that doesn't exist at the commit, or names a file, fails the Check without running its command. Absolute paths and `..` are rejected as invalid configuration.
+`copy` is an optional folder path, relative to the repository root. Before the command starts, lapdog extracts that folder as committed at the tested commit (`git archive <sha>:<path>`) into a fresh temporary directory and runs the command there. The copy holds only the folder's committed files: no ignored files such as `node_modules` or build output, and nothing from the rest of the repository, so the Check proves the folder works on its own. When the Check passes, the copy is deleted. When it fails or times out, the copy is kept and the last line of its log reads `lapdog: copy of <path> kept in <dir>`. A path that doesn't exist at the commit, or names a file, fails the Check without running its command. Absolute paths and `..` are rejected as invalid configuration.
 
-Every Check's command, copied or not, runs with `LOCAL_CI_ROOT` set to the repository's root, so a copied Check can still reach scripts in the worktree, for example `node "$LOCAL_CI_ROOT/scripts/check.mjs"`.
+Every Check's command, copied or not, runs with `LAPDOG_ROOT` set to the repository's root, so a copied Check can still reach scripts in the worktree, for example `node "$LAPDOG_ROOT/scripts/check.mjs"`.
 
 An invalid file exits 1 with one line per problem, each naming its location and the fix:
 
 ```console
-$ local-ci checks
-error: local-ci.yml is invalid
+$ lapdog checks
+error: lapdog.yml is invalid
 checks[0].command: has no command; add one, e.g. command: pnpm test
 ```
 
 The v0.1.0 form — `checks` as a map of name to command — is no longer accepted:
 
 ```console
-$ local-ci checks
-error: local-ci.yml: checks must be a list; see usage.md for the list form
+$ lapdog checks
+error: lapdog.yml: checks must be a list; see usage.md for the list form
 ```
 
 ---
@@ -78,7 +78,7 @@ error: local-ci.yml: checks must be a list; see usage.md for the list form
 
 - **stdout:** one line per Check — passed, failed, skipped, or blocked — a preview of each failed Check's output, and a totals line. The line shapes are stable: new fields may be added, and existing ones are never renamed or removed.
 - **stderr:** progress (`pushing…`, `running unit…`) and errors.
-- **Logs:** every Check's full output is saved to `.git/local-ci/logs/<sha>/<check>.log`. It stays on the Author's machine and is never committed.
+- **Logs:** every Check's full output is saved to `.git/lapdog/logs/<sha>/<check>.log`. It stays on the Author's machine and is never committed.
 
 The Runner never prompts. If `git push` would ask for credentials, it fails at once with an error instead.
 
@@ -86,18 +86,18 @@ The Runner never prompts. If `git push` would ask for credentials, it fails at o
 
 ## One Run at a time
 
-The Runner takes a file lock before a Run starts and holds it until the Run exits, so two Runs — for example from two worktrees of the same repository — never overlap. A second Run prints `another local-ci Run holds <path>; waiting…` on stderr and starts when the first finishes.
+The Runner takes a file lock before a Run starts and holds it until the Run exits, so two Runs — for example from two worktrees of the same repository — never overlap. A second Run prints `another lapdog Run holds <path>; waiting…` on stderr and starts when the first finishes.
 
-The lock is an advisory `flock` on `~/.cache/local-ci.lock`. `$LOCAL_CI_LOCK` moves it — set it per repository to serialize only that repository's worktrees. `--lock <path>` overrides the env var, and `--no-lock` runs without waiting. The lock releases when the Run exits, even after a crash or SIGKILL. Without `flock` on PATH — macOS and Windows don't ship it — the Run proceeds unlocked. Ctrl-C while waiting exits 130 and leaves the other Run alone.
+The lock is an advisory `flock` on `~/.cache/lapdog.lock`. `$LAPDOG_LOCK` moves it — set it per repository to serialize only that repository's worktrees. `--lock <path>` overrides the env var, and `--no-lock` runs without waiting. The lock releases when the Run exits, even after a crash or SIGKILL. Without `flock` on PATH — macOS and Windows don't ship it — the Run proceeds unlocked. Ctrl-C while waiting exits 130 and leaves the other Run alone.
 
 ---
 
 ## Run all Checks
 
-The Runner pushes first, then posts a `pending` Commit Status (`running…`) for every Check about to run — so the PR shows the Run in progress — then runs the Checks — a Check with `depends_on` starts once its dependencies have passed; independent Checks run in parallel, all of them at once by default, or up to the `jobs` value in `local-ci.yml` or `--jobs N` at a time — and posts every result, even after one fails. Check lines print in `local-ci.yml` list order once every Check has finished, so stdout stays stable while Checks interleave; live progress (`running lint…`) goes to stderr. The samples below show stdout and stderr together, as a terminal does.
+The Runner pushes first, then posts a `pending` Commit Status (`running…`) for every Check about to run — so the PR shows the Run in progress — then runs the Checks — a Check with `depends_on` starts once its dependencies have passed; independent Checks run in parallel, all of them at once by default, or up to the `jobs` value in `lapdog.yml` or `--jobs N` at a time — and posts every result, even after one fails. Check lines print in `lapdog.yml` list order once every Check has finished, so stdout stays stable while Checks interleave; live progress (`running lint…`) goes to stderr. The samples below show stdout and stderr together, as a terminal does.
 
 ```console
-$ local-ci checks
+$ lapdog checks
 pushed feature/login to origin (3f9c2ab)
 lint       passed   4s
 typecheck  passed  11s
@@ -107,7 +107,7 @@ build      passed  52s
 unit output (last 1,500 of 8,432 chars):
  FAIL  src/login.test.ts > rejects empty password
    expected 400, received 200
-full log: .git/local-ci/logs/3f9c2ab/unit.log
+full log: .git/lapdog/logs/3f9c2ab/unit.log
 
 posted 4 Commit Statuses to 3f9c2ab; 1 of 4 Checks failed
 $ echo $?
@@ -119,10 +119,10 @@ A failed Check's preview keeps the end of its output, where failures appear. A s
 On GitHub, the PR shows:
 
 ```
-✓ local-ci/lint        passed in 4s
-✓ local-ci/typecheck   passed in 11s
-✗ local-ci/unit        failed in 7s (exit 1)
-✓ local-ci/build       passed in 52s
+✓ lapdog/lint        passed in 4s
+✓ lapdog/typecheck   passed in 11s
+✗ lapdog/unit        failed in 7s (exit 1)
+✓ lapdog/build       passed in 52s
 ```
 
 Reviewers see only pass/fail.
@@ -134,7 +134,7 @@ Reviewers see only pass/fail.
 A Check whose dependency failed, timed out, or was itself blocked doesn't run. Its line names every direct dependency that did not pass, in `depends_on` order:
 
 ```console
-$ local-ci checks
+$ lapdog checks
 pushed feature/login to origin (3f9c2ab)
 lint       passed   4s
 typecheck  passed  11s
@@ -144,7 +144,7 @@ build      blocked  depends on unit
 unit output (last 1,500 of 8,432 chars):
  FAIL  src/login.test.ts > rejects empty password
    expected 400, received 200
-full log: .git/local-ci/logs/3f9c2ab/unit.log
+full log: .git/lapdog/logs/3f9c2ab/unit.log
 
 posted 4 Commit Statuses to 3f9c2ab; 2 of 4 Checks failed
 $ echo $?
@@ -161,7 +161,7 @@ A new commit is a new SHA, so every Check runs again.
 
 ```console
 $ git commit -am "Reject empty password"
-$ local-ci checks
+$ lapdog checks
 pushed feature/login to origin (8d41e07)
 lint       passed   4s
 typecheck  passed  10s
@@ -173,10 +173,10 @@ posted 4 Commit Statuses to 8d41e07; all 4 Checks passed
 
 ## Re-run on the same commit
 
-Running twice is safe. There is nothing new to push, and Checks that already passed on this SHA are skipped. A Check counts as already passed only when the latest `local-ci/<check>` status on that commit is `success`: a Check that passed and later failed (for example under `--force`) runs again. Statuses posted by other tools never affect skipping.
+Running twice is safe. There is nothing new to push, and Checks that already passed on this SHA are skipped. A Check counts as already passed only when the latest `lapdog/<check>` status on that commit is `success`: a Check that passed and later failed (for example under `--force`) runs again. Statuses posted by other tools never affect skipping.
 
 ```console
-$ local-ci checks
+$ lapdog checks
 feature/login already up to date on origin (3f9c2ab)
 lint       skipped  already passed
 typecheck  skipped  already passed
@@ -189,7 +189,7 @@ posted 1 Commit Status to 3f9c2ab; 1 of 4 Checks failed
 If every Check already passed, nothing runs and the Runner exits 0:
 
 ```console
-$ local-ci checks
+$ lapdog checks
 feature/login already up to date on origin (8d41e07)
 0 Checks run; all 4 already passed on 8d41e07
 ```
@@ -200,10 +200,10 @@ feature/login already up to date on origin (8d41e07)
 
 ## Run a subset of Checks
 
-`--only` takes a comma-separated list of Check names and runs only those Checks plus every Check they depend on, transitively. Preflight and the push are unchanged. A Check that is not selected is neither run nor posted: its Commit Status from an earlier Run, if any, stands. Already-passed skipping still applies to the named Checks, and `--force` combines with `--only` (`local-ci checks --only unit --force`). One exception: when a selected Check must run, its dependencies rerun even if they already passed on this SHA — their build output may not exist in this working tree.
+`--only` takes a comma-separated list of Check names and runs only those Checks plus every Check they depend on, transitively. Preflight and the push are unchanged. A Check that is not selected is neither run nor posted: its Commit Status from an earlier Run, if any, stands. Already-passed skipping still applies to the named Checks, and `--force` combines with `--only` (`lapdog checks --only unit --force`). One exception: when a selected Check must run, its dependencies rerun even if they already passed on this SHA — their build output may not exist in this working tree.
 
 ```console
-$ local-ci checks --only unit
+$ lapdog checks --only unit
 pushed feature/login to origin (3f9c2ab)
 unit  passed   7s
 
@@ -213,7 +213,7 @@ posted 1 Commit Status to 3f9c2ab; all 1 Checks passed
 The totals line and the posted-statuses line count only the selected Checks, not the whole config:
 
 ```console
-$ local-ci checks --only lint,unit
+$ lapdog checks --only lint,unit
 pushed feature/login to origin (3f9c2ab)
 lint  skipped  already passed
 unit  failed   7s  exit 1
@@ -224,7 +224,7 @@ posted 1 Commit Status to 3f9c2ab; 1 of 2 Checks failed
 If every named Check already passed on this commit, nothing runs and the Runner exits 0:
 
 ```console
-$ local-ci checks --only lint,unit
+$ lapdog checks --only lint,unit
 feature/login already up to date on origin (3f9c2ab)
 0 Checks run; all 2 already passed on 3f9c2ab
 ```
@@ -233,7 +233,7 @@ feature/login already up to date on origin (3f9c2ab)
 
 ## Interrupting a Run
 
-Ctrl-C (SIGINT), SIGTERM, or SIGHUP kills the running Checks and posts an `error` Commit Status with description `interrupted` for each unfinished Check whose pending status was posted. Completed Checks receive their final result. A signal during final posting lets those posts finish. In each case the Runner exits 130. SIGKILL, a crash, or power loss cannot post `interrupted`, so a Check stays `running…` on GitHub; run `local-ci checks` again to rerun it. Never post Commit Statuses by hand.
+Ctrl-C (SIGINT), SIGTERM, or SIGHUP kills the running Checks and posts an `error` Commit Status with description `interrupted` for each unfinished Check whose pending status was posted. Completed Checks receive their final result. A signal during final posting lets those posts finish. In each case the Runner exits 130. SIGKILL, a crash, or power loss cannot post `interrupted`, so a Check stays `running…` on GitHub; run `lapdog checks` again to rerun it. Never post Commit Statuses by hand.
 
 See the [Run rules](run-rules.md) for the order in which selection, skips, dependencies, and status posts are applied.
 
@@ -243,23 +243,23 @@ See the [Run rules](run-rules.md) for the order in which selection, skips, depen
 
 Each error is one line naming what failed, followed by the command that fixes it. Nothing is pushed, run, or posted when the Runner refuses to start.
 
-| Situation                             | Error                                                                                                                    | Exit |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---- |
-| Not a Clean Tree                      | `error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then local-ci`                     | 1    |
-| On the default branch                 | `error: on default branch main; run git switch -c <branch>, then local-ci`                                               | 1    |
-| Push rejected                         | `error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then local-ci`                  | 1    |
-| Push needs credentials                | `error: push to origin needs credentials; run gh auth setup-git, then local-ci`                                          | 1    |
-| `--no-push`, commit not on GitHub     | `error: 3f9c2ab is not on GitHub; run local-ci without --no-push`                                                        | 1    |
-| No GitHub token                       | `error: no GitHub token; run gh auth login, then local-ci`                                                               | 1    |
-| Invalid `local-ci.yml`                | `error: local-ci.yml is invalid`<br>`checks[0].command: has no command; add one, e.g. command: pnpm test`                | 1    |
-| `local-ci.yml` in the v0.1.0 map form | `error: local-ci.yml: checks must be a list; see usage.md for the list form`                                             | 1    |
-| Unknown option                        | `error: unknown option --forse; valid options: --force, --only, --no-push, --jobs, --lock, --no-lock, --help, --version` | 2    |
-| Unknown `--only` name                 | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`                             | 2    |
-| Invalid `--jobs` value                | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                                          | 2    |
-| `--lock` without a path               | `error: --lock needs a file path, e.g. --lock /tmp/local-ci.lock`                                                        | 2    |
-| `--lock` with `--no-lock`             | `error: use --no-lock or --lock, not both`                                                                               | 2    |
-| Lock folder not writable              | `error: cannot create the folder for the lock file <path>; set --lock or LOCAL_CI_LOCK to a writable path`               | 1    |
-| Extra argument                        | `error: unexpected argument "unit"; local-ci checks takes no positional arguments`                                       | 2    |
+| Situation                           | Error                                                                                                                    | Exit |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---- |
+| Not a Clean Tree                    | `error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then lapdog`                       | 1    |
+| On the default branch               | `error: on default branch main; run git switch -c <branch>, then lapdog`                                                 | 1    |
+| Push rejected                       | `error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then lapdog`                    | 1    |
+| Push needs credentials              | `error: push to origin needs credentials; run gh auth setup-git, then lapdog`                                            | 1    |
+| `--no-push`, commit not on GitHub   | `error: 3f9c2ab is not on GitHub; run lapdog without --no-push`                                                          | 1    |
+| No GitHub token                     | `error: no GitHub token; run gh auth login, then lapdog`                                                                 | 1    |
+| Invalid `lapdog.yml`                | `error: lapdog.yml is invalid`<br>`checks[0].command: has no command; add one, e.g. command: pnpm test`                  | 1    |
+| `lapdog.yml` in the v0.1.0 map form | `error: lapdog.yml: checks must be a list; see usage.md for the list form`                                               | 1    |
+| Unknown option                      | `error: unknown option --forse; valid options: --force, --only, --no-push, --jobs, --lock, --no-lock, --help, --version` | 2    |
+| Unknown `--only` name               | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`                             | 2    |
+| Invalid `--jobs` value              | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                                          | 2    |
+| `--lock` without a path             | `error: --lock needs a file path, e.g. --lock /tmp/lapdog.lock`                                                          | 2    |
+| `--lock` with `--no-lock`           | `error: use --no-lock or --lock, not both`                                                                               | 2    |
+| Lock folder not writable            | `error: cannot create the folder for the lock file <path>; set --lock or LAPDOG_LOCK to a writable path`                 | 1    |
+| Extra argument                      | `error: unexpected argument "unit"; lapdog checks takes no positional arguments`                                         | 2    |
 
 The Runner never force-pushes. A rejected push is the Author's to resolve.
 
@@ -278,20 +278,20 @@ No PR is needed. Commit Statuses attach to the commit and appear once a PR is op
 
 ---
 
-## `local-ci checks --help`
+## `lapdog checks --help`
 
 ```console
-$ local-ci checks --help
-Usage: local-ci checks [options]
+$ lapdog checks --help
+Usage: lapdog checks [options]
 
-Push the current branch, run every Check in local-ci.yml, and post one
-Commit Status (local-ci/<check>) per Check to the pushed commit on GitHub.
+Push the current branch, run every Check in lapdog.yml, and post one
+Commit Status (lapdog/<check>) per Check to the pushed commit on GitHub.
 Each Check posts pending ("running…") while it runs, then its final state.
 A Check with depends_on starts once its dependencies have passed; one whose
 dependency failed is blocked and reports what it depends on. A Check with
 run_if_changed runs only when changed files match its GitHub Actions-style globs;
 use ! patterns for exclusions. Prints one line
-per Check in local-ci.yml list order; logs go to .git/local-ci/logs/<sha>/.
+per Check in lapdog.yml list order; logs go to .git/lapdog/logs/<sha>/.
 
 Options:
   --force          run every Check, even ones that already passed on this
@@ -301,21 +301,21 @@ Options:
                    from earlier Runs
   --no-push        don't push; HEAD must already be on GitHub (default: push)
   -j, --jobs <N>   run up to N Checks at once (default: the jobs value in
-                   local-ci.yml, or all Checks at once)
+                   lapdog.yml, or all Checks at once)
   --lock <path>    take this lock file so only one Run happens at a time;
-                   a Run waits its turn (default: $LOCAL_CI_LOCK, or
-                   ~/.cache/local-ci.lock)
+                   a Run waits its turn (default: $LAPDOG_LOCK, or
+                   ~/.cache/lapdog.lock)
   --no-lock        don't wait for a lock; run alongside other Runs
   -V, --version    print the version
   -h, --help       print this help
 
 Examples:
-  local-ci checks              run after each commit
-  local-ci checks --force      re-run everything, e.g. to rule out a flaky pass
-  local-ci checks --only unit  run one Check, e.g. after fixing a failure
-  local-ci checks --no-push    the commit was already pushed some other way
-  local-ci checks --jobs 1     run Checks one at a time, e.g. if they conflict
-  local-ci checks --no-lock    don't wait for another Run to finish
+  lapdog checks              run after each commit
+  lapdog checks --force      re-run everything, e.g. to rule out a flaky pass
+  lapdog checks --only unit  run one Check, e.g. after fixing a failure
+  lapdog checks --no-push    the commit was already pushed some other way
+  lapdog checks --jobs 1     run Checks one at a time, e.g. if they conflict
+  lapdog checks --no-lock    don't wait for another Run to finish
 
 Exit codes:
   0    every Check passed or had already passed
@@ -325,7 +325,7 @@ Exit codes:
        unfinished ones post error/interrupted
 ```
 
-`local-ci --version` prints only the version.
+`lapdog --version` prints only the version.
 
 ---
 

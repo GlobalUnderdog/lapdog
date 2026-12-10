@@ -160,10 +160,10 @@ function gitEnvironment(
 	const result = { ...process.env, ...env };
 	result.GIT_AUTHOR_NAME =
 		result.GIT_AUTHOR_NAME || result.GITHUB_ACTOR || "release.mts";
-	result.GIT_AUTHOR_EMAIL = result.GIT_AUTHOR_EMAIL || "release@local-ci";
+	result.GIT_AUTHOR_EMAIL = result.GIT_AUTHOR_EMAIL || "release@lapdog";
 	result.GIT_COMMITTER_NAME =
 		result.GIT_COMMITTER_NAME || result.GITHUB_ACTOR || "release.mts";
-	result.GIT_COMMITTER_EMAIL = result.GIT_COMMITTER_EMAIL || "release@local-ci";
+	result.GIT_COMMITTER_EMAIL = result.GIT_COMMITTER_EMAIL || "release@lapdog";
 	return result;
 }
 

@@ -24,6 +24,18 @@ export type Result = {
 const running = new Set<ChildProcess>();
 const KILL_GRACE_MS = 100;
 
+export function killRunningChecks(): void {
+	for (const child of running) signalCheck(child, "SIGKILL");
+}
+
+function signalCheck(child: ChildProcess, signal: NodeJS.Signals): void {
+	try {
+		if (child.pid) process.kill(-child.pid, signal);
+	} catch {
+		/* already exited */
+	}
+}
+
 // Stops every running Check and resolves only once they are all gone:
 // SIGTERM to each process group, SIGKILL to whatever survives the grace
 // period (a Check may ignore SIGTERM), then wait for every exit.
@@ -39,24 +51,13 @@ export async function terminateRunningChecks(): Promise<void> {
 				});
 			}),
 	);
-	for (const child of children) {
-		try {
-			if (child.pid) process.kill(-child.pid, "SIGTERM");
-		} catch {
-			/* already exited */
-		}
-	}
+	for (const child of children) signalCheck(child, "SIGTERM");
 	await Promise.race([
 		Promise.all(closes),
 		new Promise((resolve) => setTimeout(resolve, KILL_GRACE_MS)),
 	]);
 	for (const child of children) {
-		if (exited.has(child)) continue;
-		try {
-			if (child.pid) process.kill(-child.pid, "SIGKILL");
-		} catch {
-			/* already exited */
-		}
+		if (!exited.has(child)) signalCheck(child, "SIGKILL");
 	}
 	await Promise.all(closes);
 }
@@ -99,7 +100,7 @@ function extractTree(
 				if (archiveCode !== 0)
 					reject(
 						new Error(
-							`copy: ${path} is not a folder at ${sha.slice(0, 7)}; fix copy in local-ci.yml (${archiveError.trim() || `git archive exited ${archiveCode}`})`,
+							`copy: ${path} is not a folder at ${sha.slice(0, 7)}; fix copy in lapdog.yml (${archiveError.trim() || `git archive exited ${archiveCode}`})`,
 						),
 					);
 				else if (tarCode === 0) resolve();
@@ -114,7 +115,7 @@ function extractTree(
 	});
 }
 
-// Runs a Check's command. Every Check gets LOCAL_CI_ROOT, the worktree's
+// Runs a Check's command. Every Check gets LAPDOG_ROOT, the worktree's
 // root. A Check with `copy` runs in a fresh temp directory holding only
 // that folder at `sha`; the copy is deleted when the Check passes and kept,
 // with its path at the end of the log, when it fails or times out.
@@ -122,13 +123,14 @@ export async function runCheck(
 	check: Check,
 	root: string,
 	sha = "HEAD",
+	signal?: AbortSignal,
 ): Promise<Result> {
 	const start = Date.now();
 	console.error(`running ${check.name}…`);
 	let cwd = root;
 	let copyDir: string | undefined;
 	if (check.copy !== undefined) {
-		copyDir = await mkdtemp(join(tmpdir(), `local-ci-${check.name}-`));
+		copyDir = await mkdtemp(join(tmpdir(), `lapdog-${check.name}-`));
 		try {
 			await extractTree(root, sha, check.copy, copyDir);
 		} catch (error) {
@@ -139,8 +141,12 @@ export async function runCheck(
 				duration: Math.max(1, Math.round((Date.now() - start) / 1000)),
 				code: 1,
 				timedOut: false,
-				log: `local-ci: ${error instanceof Error ? error.message : String(error)}\n`,
+				log: `lapdog: ${error instanceof Error ? error.message : String(error)}\n`,
 			};
+		}
+		if (signal?.aborted) {
+			await rm(copyDir, { recursive: true, force: true });
+			signal.throwIfAborted();
 		}
 		cwd = copyDir;
 	}
@@ -150,7 +156,7 @@ export async function runCheck(
 			await rm(copyDir, { recursive: true, force: true });
 		} else {
 			const log = result.log ?? "";
-			result.log = `${log}${log === "" || log.endsWith("\n") ? "" : "\n"}local-ci: copy of ${check.copy} kept in ${copyDir}\n`;
+			result.log = `${log}${log === "" || log.endsWith("\n") ? "" : "\n"}lapdog: copy of ${check.copy} kept in ${copyDir}\n`;
 		}
 	}
 	return result;
@@ -166,7 +172,7 @@ function spawnCheck(
 		const child = spawn(check.command, {
 			shell: true,
 			cwd,
-			env: { ...safeEnv, LOCAL_CI_ROOT: root },
+			env: { ...safeEnv, LAPDOG_ROOT: root },
 			detached: true,
 		});
 		if (child.pid) running.add(child);

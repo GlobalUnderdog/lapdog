@@ -8,8 +8,8 @@ export type StatusPost = {
 	description: string;
 };
 
-function resultPost(result: Result): StatusPost {
-	const context = `local-ci/${result.check.name}`;
+export function resultPost(result: Result): StatusPost {
+	const context = `lapdog/${result.check.name}`;
 	switch (result.status) {
 		case "blocked":
 			return {
@@ -95,7 +95,7 @@ export function shutdownPosts(
 	return run.flatMap((check): StatusPost[] => {
 		const result = completed.get(check.name);
 		if (result) return [resultPost(result)];
-		const context = `local-ci/${check.name}`;
+		const context = `lapdog/${check.name}`;
 		if (!pendingPosted.has(context)) return [];
 		return [{ context, state: "error", description: "interrupted" }];
 	});

@@ -38,7 +38,7 @@ export function planRun(checks, options) {
     const skipReasons = new Map();
     // A previous pass takes precedence over a path mismatch.
     const eligible = selected.filter((check) => {
-        if (!force && passed.has(`local-ci/${check.name}`)) {
+        if (!force && passed.has(`lapdog/${check.name}`)) {
             skipReasons.set(check.name, "already passed");
             return false;
         }
