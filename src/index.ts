@@ -39,7 +39,7 @@ async function preflight(options: Options) {
 			.map((line) => line.slice(3))
 			.join(", ");
 		throw new Error(
-			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then local-ci`,
+			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then lapdog`,
 		);
 	}
 	const branch = await git(["branch", "--show-current"]);
@@ -53,12 +53,12 @@ async function preflight(options: Options) {
 	}
 	if (branch === defaultBranch)
 		throw new Error(
-			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then local-ci`,
+			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then lapdog`,
 		);
 	try {
 		await command(["gh", "auth", "token"]);
 	} catch {
-		throw new Error("error: no GitHub token; run gh auth login, then local-ci");
+		throw new Error("error: no GitHub token; run gh auth login, then lapdog");
 	}
 	const config = await loadChecks();
 	const sha = await git(["rev-parse", "HEAD"]);
@@ -67,7 +67,7 @@ async function preflight(options: Options) {
 			await command(["gh", "api", `repos/${await repoSlug()}/commits/${sha}`]);
 		} catch {
 			throw new Error(
-				`error: ${sha.slice(0, 7)} is not on GitHub; run local-ci without --no-push`,
+				`error: ${sha.slice(0, 7)} is not on GitHub; run lapdog without --no-push`,
 			);
 		}
 	}
@@ -110,7 +110,7 @@ function installEarlySignalHandlers(): () => void {
 // stateful handler is installed before the early one is removed and no
 // stretch runs on Node's default signal behavior.
 function recordSwap(step: string): void {
-	const log = process.env.LOCAL_CI_SWAP_LOG;
+	const log = process.env.LAPDOG_SWAP_LOG;
 	if (!log) return;
 	try {
 		appendFileSync(log, `${step}\n`);
@@ -216,7 +216,7 @@ function runScheduled(
 				switch (command.type) {
 					case "announce": {
 						const post = postPending(check, state.sha).then((posted) => {
-							if (posted) state.pendingPosted.add(`local-ci/${check.name}`);
+							if (posted) state.pendingPosted.add(`lapdog/${check.name}`);
 							else announceFailures += 1;
 						});
 						state.pendingDone.add(post);
@@ -323,14 +323,14 @@ async function runChecks(args: string[]) {
 		});
 		state.toRun = plan.run;
 		for (const check of plan.run) {
-			const status = latestStatuses.get(`local-ci/${check.name}`);
+			const status = latestStatuses.get(`lapdog/${check.name}`);
 			if (status?.state === "pending" || status?.state === "error")
 				console.error(
 					`${check.name}  latest status on GitHub is ${status.state} (${status.description}); running it again`,
 				);
 		}
 		const gitDir = await resolveGitDir();
-		const logDir = join(gitDir, "local-ci", "logs", info.sha.slice(0, 7));
+		const logDir = join(gitDir, "lapdog", "logs", info.sha.slice(0, 7));
 		await mkdir(logDir, { recursive: true });
 		if (state.stop.signal.aborted) return;
 		const { results: ran, announceFailures } = await runScheduled(

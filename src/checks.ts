@@ -100,7 +100,7 @@ function extractTree(
 				if (archiveCode !== 0)
 					reject(
 						new Error(
-							`copy: ${path} is not a folder at ${sha.slice(0, 7)}; fix copy in local-ci.yml (${archiveError.trim() || `git archive exited ${archiveCode}`})`,
+							`copy: ${path} is not a folder at ${sha.slice(0, 7)}; fix copy in lapdog.yml (${archiveError.trim() || `git archive exited ${archiveCode}`})`,
 						),
 					);
 				else if (tarCode === 0) resolve();
@@ -115,7 +115,7 @@ function extractTree(
 	});
 }
 
-// Runs a Check's command. Every Check gets LOCAL_CI_ROOT, the worktree's
+// Runs a Check's command. Every Check gets LAPDOG_ROOT, the worktree's
 // root. A Check with `copy` runs in a fresh temp directory holding only
 // that folder at `sha`; the copy is deleted when the Check passes and kept,
 // with its path at the end of the log, when it fails or times out.
@@ -130,7 +130,7 @@ export async function runCheck(
 	let cwd = root;
 	let copyDir: string | undefined;
 	if (check.copy !== undefined) {
-		copyDir = await mkdtemp(join(tmpdir(), `local-ci-${check.name}-`));
+		copyDir = await mkdtemp(join(tmpdir(), `lapdog-${check.name}-`));
 		try {
 			await extractTree(root, sha, check.copy, copyDir);
 		} catch (error) {
@@ -141,7 +141,7 @@ export async function runCheck(
 				duration: Math.max(1, Math.round((Date.now() - start) / 1000)),
 				code: 1,
 				timedOut: false,
-				log: `local-ci: ${error instanceof Error ? error.message : String(error)}\n`,
+				log: `lapdog: ${error instanceof Error ? error.message : String(error)}\n`,
 			};
 		}
 		if (signal?.aborted) {
@@ -156,7 +156,7 @@ export async function runCheck(
 			await rm(copyDir, { recursive: true, force: true });
 		} else {
 			const log = result.log ?? "";
-			result.log = `${log}${log === "" || log.endsWith("\n") ? "" : "\n"}local-ci: copy of ${check.copy} kept in ${copyDir}\n`;
+			result.log = `${log}${log === "" || log.endsWith("\n") ? "" : "\n"}lapdog: copy of ${check.copy} kept in ${copyDir}\n`;
 		}
 	}
 	return result;
@@ -172,7 +172,7 @@ function spawnCheck(
 		const child = spawn(check.command, {
 			shell: true,
 			cwd,
-			env: { ...safeEnv, LOCAL_CI_ROOT: root },
+			env: { ...safeEnv, LAPDOG_ROOT: root },
 			detached: true,
 		});
 		if (child.pid) running.add(child);

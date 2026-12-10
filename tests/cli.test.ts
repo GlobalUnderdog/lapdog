@@ -7,12 +7,12 @@ import dedent from "dedent";
 import { describe, expect, test } from "vitest";
 import { resolveGitDir } from "../src/index.ts";
 
-const BIN = join(process.cwd(), "bin/local-ci.js");
+const BIN = join(process.cwd(), "bin/lapdog.js");
 const REAL_GIT = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
 
 // Every Run in these tests takes a lock; a per-repo lock path keeps Runs
-// from waiting on each other (or on a real ~/.cache/local-ci.lock) unless
-// a test passes its own LOCAL_CI_LOCK.
+// from waiting on each other (or on a real ~/.cache/lapdog.lock) unless
+// a test passes its own LAPDOG_LOCK.
 type Repo = {
 	dir: string;
 	remote: string;
@@ -29,7 +29,7 @@ function git(args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
 }
 // All credential-like values in this fake GitHub CLI are test fixtures.
 async function fakeGh() {
-	const fakeBin = await mkdtemp(join(tmpdir(), "local-ci-gh-"));
+	const fakeBin = await mkdtemp(join(tmpdir(), "lapdog-gh-"));
 	await writeFile(
 		join(fakeBin, "gh"),
 		`#!/bin/sh
@@ -59,16 +59,16 @@ async function makeRepo(
 	config = "checks:\n  - name: unit\n    command: echo ok\n",
 	branch = "feature/login",
 ): Promise<Repo> {
-	const dir = await mkdtemp(join(tmpdir(), "local-ci-run-"));
+	const dir = await mkdtemp(join(tmpdir(), "lapdog-run-"));
 	const remote = join(
-		await mkdtemp(join(tmpdir(), "local-ci-remote-")),
+		await mkdtemp(join(tmpdir(), "lapdog-remote-")),
 		"remote.git",
 	);
 	execFileSync("git", ["init", "-q", "--bare", remote]);
 	execFileSync("git", ["init", "-q", "-b", branch, dir]);
 	git(["config", "user.email", "test@example.com"], dir);
 	git(["config", "user.name", "Test"], dir);
-	await writeFile(join(dir, "local-ci.yml"), config);
+	await writeFile(join(dir, "lapdog.yml"), config);
 	await writeFile(join(dir, "tracked.txt"), "tracked\n");
 	git(["add", "."], dir);
 	git(["commit", "-qm", "initial"], dir);
@@ -86,7 +86,7 @@ function runCli(repo: Repo, args: string[] = [], env: NodeJS.ProcessEnv = {}) {
 	const path = `${repo.fakeBin}:${process.env.PATH}`;
 	return spawnSync(process.execPath, [BIN, ...args], {
 		cwd: repo.dir,
-		env: { ...process.env, PATH: path, LOCAL_CI_LOCK: repo.lock, ...env },
+		env: { ...process.env, PATH: path, LAPDOG_LOCK: repo.lock, ...env },
 		encoding: "utf8",
 		timeout: 15000,
 	});
@@ -188,7 +188,7 @@ function spawnCli(
 		env: {
 			...process.env,
 			PATH: `${repo.fakeBin}:${process.env.PATH}`,
-			LOCAL_CI_LOCK: repo.lock,
+			LAPDOG_LOCK: repo.lock,
 			...env,
 		},
 		stdio: ["ignore", "pipe", "pipe"],
@@ -206,12 +206,10 @@ function spawnCli(
 	return { child, exited, output: () => output };
 }
 
-describe("local-ci CLI contract", () => {
+describe("lapdog CLI contract", () => {
 	test("MC-21: --help matches usage.md byte for byte and prints the version", async () => {
 		const docs = await readFile("docs/context/usage.md", "utf8");
-		const expected = docs.match(
-			/\$ local-ci checks --help\n([\s\S]*?)```/,
-		)?.[1];
+		const expected = docs.match(/\$ lapdog checks --help\n([\s\S]*?)```/)?.[1];
 		expect(expected).toBeDefined();
 		const result = spawnSync(process.execPath, [BIN, "checks", "--help"], {
 			encoding: "utf8",
@@ -234,7 +232,7 @@ describe("local-ci CLI contract", () => {
 			encoding: "utf8",
 		});
 		expect(shortHelp.status).toBe(0);
-		expect(shortHelp.stdout).toContain("Usage: local-ci <command> [options]");
+		expect(shortHelp.stdout).toContain("Usage: lapdog <command> [options]");
 		expect(shortHelp.stdout).toContain("checks");
 		expect(shortHelp.stdout).toContain("screens");
 	});
@@ -249,12 +247,12 @@ describe("local-ci CLI contract", () => {
 	test("routes screens options to Visual Diff and writes a local report", async () => {
 		const repo = await makeRepo();
 		const out = join(
-			await mkdtemp(join(tmpdir(), "local-ci-screens-")),
+			await mkdtemp(join(tmpdir(), "lapdog-screens-")),
 			"report",
 		);
 		const help = runCli(repo, ["screens", "--help"]);
 		expect(help.status, allOutput(help)).toBe(0);
-		expect(help.stdout).toContain("Usage: local-ci screens [options]");
+		expect(help.stdout).toContain("Usage: lapdog screens [options]");
 		const result = runCli(repo, [
 			"screens",
 			"--base",
@@ -277,7 +275,7 @@ describe("local-ci CLI contract", () => {
 			],
 			[
 				["unit"],
-				'error: unexpected argument "unit"; local-ci checks takes no positional arguments',
+				'error: unexpected argument "unit"; lapdog checks takes no positional arguments',
 			],
 			[
 				["--jobs", "0"],
@@ -285,7 +283,7 @@ describe("local-ci CLI contract", () => {
 			],
 			[
 				["--lock"],
-				"error: --lock needs a file path, e.g. --lock /tmp/local-ci.lock",
+				"error: --lock needs a file path, e.g. --lock /tmp/lapdog.lock",
 			],
 			[
 				["--lock", "/tmp/a.lock", "--no-lock"],
@@ -311,7 +309,7 @@ describe("local-ci CLI contract", () => {
 		let result = runCli(dirty);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then local-ci",
+			"error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then lapdog",
 		);
 		const main = await makeRepo(
 			"checks:\n  - name: unit\n    command: echo ok\n",
@@ -320,7 +318,7 @@ describe("local-ci CLI contract", () => {
 		result = runCli(main);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: on default branch main; run git switch -c <branch>, then local-ci",
+			"error: on default branch main; run git switch -c <branch>, then lapdog",
 		);
 	});
 
@@ -331,7 +329,7 @@ describe("local-ci CLI contract", () => {
 		const result = runCli(repo);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			'error: local-ci.yml is invalid\nchecks[0].name: "../../victim" is not a valid Check name; use letters, numbers, ., _, or -, and never ".."',
+			'error: lapdog.yml is invalid\nchecks[0].name: "../../victim" is not a valid Check name; use letters, numbers, ., _, or -, and never ".."',
 		);
 		expect(existsSync(join(repo.dir, "..", "victim"))).toBe(false);
 	});
@@ -341,23 +339,20 @@ describe("local-ci CLI contract", () => {
 		let result = runCli(noToken, [], { GH_NO_TOKEN: "1" });
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: no GitHub token; run gh auth login, then local-ci",
+			"error: no GitHub token; run gh auth login, then lapdog",
 		);
 		const invalid = await makeRepo("checks:\n  - name: unit\n    timeout: 2\n");
 		result = runCli(invalid);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: local-ci.yml is invalid\nchecks[0].command: has no command; add one, e.g. command: pnpm test",
+			"error: lapdog.yml is invalid\nchecks[0].command: has no command; add one, e.g. command: pnpm test",
 		);
 	});
 
 	test("reports push rejection and credential failures", async () => {
 		const rejected = await makeRepo();
 		git(["push", "-q", "-u", "origin", "feature/login"], rejected.dir);
-		const other = join(
-			await mkdtemp(join(tmpdir(), "local-ci-other-")),
-			"other",
-		);
+		const other = join(await mkdtemp(join(tmpdir(), "lapdog-other-")), "other");
 		execFileSync("git", [
 			"clone",
 			"-q",
@@ -380,7 +375,7 @@ describe("local-ci CLI contract", () => {
 			throw new Error(`rejection failed: ${result.stderr} ${result.stdout}`);
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain(
-			"error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then local-ci",
+			"error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then lapdog",
 		);
 		const credentials = await makeRepo();
 		const shim = join(credentials.fakeBin, "git");
@@ -396,7 +391,7 @@ exec ${REAL_GIT} "$@"
 		// The repository's git executable is used through PATH; use a remote that forces the shim path.
 		expect(result.status).toBe(1);
 		expect(allOutput(result)).toContain(
-			"error: push to origin needs credentials; run gh auth setup-git, then local-ci",
+			"error: push to origin needs credentials; run gh auth setup-git, then lapdog",
 		);
 	});
 
@@ -405,7 +400,7 @@ exec ${REAL_GIT} "$@"
 		const result = runCli(repo, ["--no-push"], { GH_COMMIT_MISSING: "1" });
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			`error: ${repo.sha.slice(0, 7)} is not on GitHub; run local-ci without --no-push`,
+			`error: ${repo.sha.slice(0, 7)} is not on GitHub; run lapdog without --no-push`,
 		);
 	});
 
@@ -436,7 +431,7 @@ exec ${REAL_GIT} "$@"
 		expect(parallelElapsed).toBeLessThan(3000);
 		const upToDate = runCli(parallel, [], {
 			GH_STATUSES:
-				'[{"state":"success","context":"local-ci/slow"},{"state":"success","context":"local-ci/fast"}]',
+				'[{"state":"success","context":"lapdog/slow"},{"state":"success","context":"lapdog/fast"}]',
 		});
 		expect(upToDate.status).toBe(0);
 		expect(upToDate.stderr).toContain(
@@ -462,7 +457,7 @@ exec ${REAL_GIT} "$@"
 		`);
 		const repo = await makeRepo(config);
 		const trace = join(
-			await mkdtemp(join(tmpdir(), "local-ci-jobs-")),
+			await mkdtemp(join(tmpdir(), "lapdog-jobs-")),
 			"trace.log",
 		);
 		let result = runCli(repo, [], { TRACE: trace });
@@ -480,14 +475,14 @@ exec ${REAL_GIT} "$@"
 		expect(lines.indexOf("fast-start")).toBeLessThan(lines.indexOf("slow-end"));
 	});
 
-	test("validates the jobs field in local-ci.yml", async () => {
+	test("validates the jobs field in lapdog.yml", async () => {
 		const zero = await makeRepo(
 			"jobs: 0\nchecks:\n  - name: unit\n    command: echo ok\n",
 		);
 		let result = runCli(zero);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: local-ci.yml is invalid\njobs: jobs must be a positive whole number of Checks at once, e.g. jobs: 3",
+			"error: lapdog.yml is invalid\njobs: jobs must be a positive whole number of Checks at once, e.g. jobs: 3",
 		);
 		const fractional = await makeRepo(
 			"jobs: 2.5\nchecks:\n  - name: unit\n    command: echo ok\n",
@@ -495,7 +490,7 @@ exec ${REAL_GIT} "$@"
 		result = runCli(fractional);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: local-ci.yml is invalid\njobs: jobs must be a positive whole number of Checks at once, e.g. jobs: 3",
+			"error: lapdog.yml is invalid\njobs: jobs must be a positive whole number of Checks at once, e.g. jobs: 3",
 		);
 		const typo = await makeRepo(
 			"jobss: 1\nchecks:\n  - name: unit\n    command: echo ok\n",
@@ -503,7 +498,7 @@ exec ${REAL_GIT} "$@"
 		result = runCli(typo);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			'error: local-ci.yml is invalid\nunknown field "jobss"; remove it, or use timeout, jobs, or checks',
+			'error: lapdog.yml is invalid\nunknown field "jobss"; remove it, or use timeout, jobs, or checks',
 		);
 	});
 
@@ -514,14 +509,14 @@ exec ${REAL_GIT} "$@"
 			'checks:\n  - name: slow\n    command: "echo start >> $TRACE; sleep 1; echo end >> $TRACE"\n';
 		const first = await makeRepo(config);
 		const second = await makeRepo(config);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-lock-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-lock-"));
 		const lock = join(dir, "shared.lock");
 		const trace = join(dir, "trace.log");
 		// A holder that is not one of the two Runs, so both Runs see a held
 		// lock and print the waiting line; it releases on its own.
 		spawn("sh", ["-c", `flock "${lock}" sleep 1`], { stdio: "ignore" });
-		const a = spawnCli(first, [], { LOCAL_CI_LOCK: lock, TRACE: trace });
-		const b = spawnCli(second, [], { LOCAL_CI_LOCK: lock, TRACE: trace });
+		const a = spawnCli(first, [], { LAPDOG_LOCK: lock, TRACE: trace });
+		const b = spawnCli(second, [], { LAPDOG_LOCK: lock, TRACE: trace });
 		const [codeA, codeB] = await Promise.all([a.exited, b.exited]);
 		expect(codeA).toBe(0);
 		expect(codeB).toBe(0);
@@ -536,11 +531,11 @@ exec ${REAL_GIT} "$@"
 		}
 	});
 
-	test("--lock overrides LOCAL_CI_LOCK and --no-lock skips the wait", {
+	test("--lock overrides LAPDOG_LOCK and --no-lock skips the wait", {
 		timeout: 30000,
 	}, async () => {
 		const repo = await makeRepo();
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-lockflag-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-lockflag-"));
 		const held = join(dir, "held.lock");
 		const other = join(dir, "other.lock");
 		const sleeper = spawn("sh", ["-c", `flock "${held}" sleep 9`], {
@@ -551,18 +546,18 @@ exec ${REAL_GIT} "$@"
 		let result = runCli(repo, ["--lock", other]);
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeLessThan(6000);
-		expect(result.stderr).not.toContain("Another local-ci Run holds");
+		expect(result.stderr).not.toContain("Another lapdog Run holds");
 		started = Date.now();
 		result = runCli(repo, ["--no-lock"]);
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeLessThan(6000);
-		expect(result.stderr).not.toContain("Another local-ci Run holds");
+		expect(result.stderr).not.toContain("Another lapdog Run holds");
 		// Without either flag the Run waits out the hold.
 		started = Date.now();
-		result = runCli(repo, [], { LOCAL_CI_LOCK: held });
+		result = runCli(repo, [], { LAPDOG_LOCK: held });
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
-		expect(result.stderr).toContain("Another local-ci Run holds");
+		expect(result.stderr).toContain("Another lapdog Run holds");
 		sleeper.kill("SIGKILL");
 	});
 
@@ -570,7 +565,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo();
 		const result = runCli(repo, [], { PATH: repo.fakeBin });
 		expect(result.status).toBe(1);
-		expect(result.stderr).not.toContain("Another local-ci Run holds");
+		expect(result.stderr).not.toContain("Another lapdog Run holds");
 		expect(result.stderr).toContain("spawn git ENOENT");
 	});
 
@@ -579,7 +574,7 @@ exec ${REAL_GIT} "$@"
 			"timeout: 1\nchecks:\n  - name: pass\n    command: echo passed\n  - name: fail\n    command: >-\n      node -e \"process.stdout.write('short failure'); process.exit(3)\"\n  - name: timeout\n    command: sleep 5\n";
 		const repo = await makeRepo(config);
 		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-post-")),
+			await mkdtemp(join(tmpdir(), "lapdog-post-")),
 			"posts.log",
 		);
 		const result = runCli(repo, [], { GH_POST_LOG: postLog });
@@ -593,7 +588,7 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).toContain("fail output:\nshort failure");
 		expect(result.stdout).not.toContain("fail output (last 1,500");
 		expect(result.stdout).toContain(
-			`full log: .git/local-ci/logs/${repo.sha.slice(0, 7)}/fail.log`,
+			`full log: .git/lapdog/logs/${repo.sha.slice(0, 7)}/fail.log`,
 		);
 		expect(result.stdout).toContain(
 			`posted 3 Commit Statuses to ${repo.sha.slice(0, 7)}; 2 of 3 Checks failed`,
@@ -619,7 +614,7 @@ exec ${REAL_GIT} "$@"
 			'checks:\n  - name: unit\n    command: "echo ran"\n  - name: other\n    command: "echo other"\n',
 		);
 		let result = runCli(repo, [], {
-			GH_STATUSES: '[{"state":"success","context":"local-ci/unit"}]',
+			GH_STATUSES: '[{"state":"success","context":"lapdog/unit"}]',
 		});
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("unit   skipped  already passed");
@@ -628,7 +623,7 @@ exec ${REAL_GIT} "$@"
 		);
 		result = runCli(repo, [], {
 			GH_STATUSES:
-				'[{"state":"success","context":"local-ci/unit"},{"state":"success","context":"local-ci/other"}]',
+				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 		});
 		if (result.status !== 0)
 			throw new Error(`all skipped failed: ${result.stderr} ${result.stdout}`);
@@ -638,21 +633,21 @@ exec ${REAL_GIT} "$@"
 		);
 		result = runCli(repo, ["--force"], {
 			GH_STATUSES:
-				'[{"state":"success","context":"local-ci/unit"},{"state":"success","context":"local-ci/other"}]',
+				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 		});
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("posted 2 Commit Statuses");
 	});
 
-	test("MC-03: reruns a Check whose latest local-ci/* state is failure after an older success", async () => {
+	test("MC-03: reruns a Check whose latest lapdog/* state is failure after an older success", async () => {
 		const repo = await makeRepo(
 			'checks:\n  - name: unit\n    command: "echo ran"\n',
 		);
-		const logs = await mkdtemp(join(tmpdir(), "local-ci-mc03-"));
+		const logs = await mkdtemp(join(tmpdir(), "lapdog-mc03-"));
 		const apiLog = join(logs, "api.log");
 		const postLog = join(logs, "posts.log");
 		const result = runCli(repo, [], {
-			GH_STATUSES: '[{"state":"failure","context":"local-ci/unit"}]',
+			GH_STATUSES: '[{"state":"failure","context":"lapdog/unit"}]',
 			GH_API_LOG: apiLog,
 			GH_POST_LOG: postLog,
 		});
@@ -662,7 +657,7 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).not.toContain("already passed");
 		const posts = await readFile(postLog, "utf8");
 		expect(posts).toContain(
-			"-f state=success -f context=local-ci/unit -f description=passed in 1s",
+			"-f state=success -f context=lapdog/unit -f description=passed in 1s",
 		);
 		// The skip decision must read the combined endpoint, which reports only
 		// the latest state per context, never the full history endpoint.
@@ -676,13 +671,13 @@ exec ${REAL_GIT} "$@"
 			'checks:\n  - name: unit\n    command: "echo ran"\n',
 		);
 		const apiLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-mc04-")),
+			await mkdtemp(join(tmpdir(), "lapdog-mc04-")),
 			"api.log",
 		);
 		const result = runCli(repo, [], {
 			GH_COMBINED_STATE: "success",
 			GH_STATUSES:
-				'[{"state":"success","context":"ci/github-actions"},{"state":"success","context":"continuous-integration/travis"},{"state":"pending","context":"local-ci/unit"}]',
+				'[{"state":"success","context":"ci/github-actions"},{"state":"success","context":"continuous-integration/travis"},{"state":"pending","context":"lapdog/unit"}]',
 			GH_API_LOG: apiLog,
 		});
 		expect(result.status).toBe(0);
@@ -704,11 +699,11 @@ exec ${REAL_GIT} "$@"
   - name: d
     command: echo d
 `);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-task4-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-task4-"));
 		const postLog = join(dir, "posts.log");
 		const result = runCli(repo, [], {
 			GH_STATUSES:
-				'[{"state":"pending","context":"local-ci/a","description":"running…"},{"state":"success","context":"local-ci/a","description":"passed"},{"state":"error","context":"local-ci/b","description":"interrupted"},{"state":"failure","context":"local-ci/c","description":"failed"},{"state":"success","context":"local-ci/d","description":"passed"}]',
+				'[{"state":"pending","context":"lapdog/a","description":"running…"},{"state":"success","context":"lapdog/a","description":"passed"},{"state":"error","context":"lapdog/b","description":"interrupted"},{"state":"failure","context":"lapdog/c","description":"failed"},{"state":"success","context":"lapdog/d","description":"passed"}]',
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(1);
@@ -724,19 +719,19 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).toContain("d  skipped  already passed");
 		const posts = await readFile(postLog, "utf8");
 		for (const name of ["a", "b", "c"]) {
-			expect(posts).toContain(`state=pending -f context=local-ci/${name}`);
+			expect(posts).toContain(`state=pending -f context=lapdog/${name}`);
 			expect(posts).toMatch(
-				new RegExp(`state=(success|failure) .*context=local-ci/${name}`),
+				new RegExp(`state=(success|failure) .*context=lapdog/${name}`),
 			);
 		}
-		expect(posts).not.toContain("local-ci/d");
+		expect(posts).not.toContain("lapdog/d");
 	});
 
 	test("MC-06: --only runs and posts only the named Checks plus their dependencies", async () => {
 		const config =
 			'checks:\n  - name: one\n    command: "echo ran-one >> $TRACE"\n  - name: two\n    command: "echo ran-two >> $TRACE"\n  - name: three\n    command: "echo ran-three >> $TRACE"\n';
 		const repo = await makeRepo(config);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-mc06-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-mc06-"));
 		const trace = join(dir, "trace.log");
 		const postLog = join(dir, "posts.log");
 		const result = runCli(repo, ["--only", "two"], {
@@ -751,10 +746,10 @@ exec ${REAL_GIT} "$@"
 		// Invariant 3: a not-selected Check posts nothing, so the status from
 		// an earlier Run stands — no pending and no result for one or three.
 		const posts = await readFile(postLog, "utf8");
-		expect(posts).toContain("state=pending -f context=local-ci/two");
-		expect(posts).toContain("state=success -f context=local-ci/two");
-		expect(posts).not.toContain("local-ci/one");
-		expect(posts).not.toContain("local-ci/three");
+		expect(posts).toContain("state=pending -f context=lapdog/two");
+		expect(posts).toContain("state=success -f context=lapdog/two");
+		expect(posts).not.toContain("lapdog/one");
+		expect(posts).not.toContain("lapdog/three");
 		const traceText = await readFile(trace, "utf8");
 		expect(traceText).toContain("ran-two");
 		expect(traceText).not.toContain("ran-one");
@@ -766,7 +761,7 @@ exec ${REAL_GIT} "$@"
 			"checks:\n  - name: lint\n    command: echo lint\n  - name: audit\n    command: echo audit\n  - name: verify\n    command: echo verify\n  - name: build\n    command: echo build\n  - name: browser-smoke\n    command: echo smoke\n";
 		const repo = await makeRepo(config);
 		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-mc07-")),
+			await mkdtemp(join(tmpdir(), "lapdog-mc07-")),
 			"posts.log",
 		);
 		const result = runCli(repo, ["--only", "verfy"], {
@@ -785,12 +780,12 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			'checks:\n  - name: unit\n    command: "echo ran-unit >> $TRACE"\n  - name: other\n    command: "echo ran-other >> $TRACE"\n',
 		);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-mc08-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-mc08-"));
 		const trace = join(dir, "trace.log");
 		const postLog = join(dir, "posts.log");
 		const result = runCli(repo, ["--only", "unit", "--force"], {
 			GH_STATUSES:
-				'[{"state":"success","context":"local-ci/unit"},{"state":"success","context":"local-ci/other"}]',
+				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 			TRACE: trace,
 			GH_POST_LOG: postLog,
 		});
@@ -802,8 +797,8 @@ exec ${REAL_GIT} "$@"
 		expect(traceText).toContain("ran-unit");
 		expect(traceText).not.toContain("ran-other");
 		const posts = await readFile(postLog, "utf8");
-		expect(posts).toContain("state=success -f context=local-ci/unit");
-		expect(posts).not.toContain("local-ci/other");
+		expect(posts).toContain("state=success -f context=lapdog/unit");
+		expect(posts).not.toContain("lapdog/other");
 	});
 
 	test("MC-09: every named Check already passed prints the zero-Checks line and exits 0", async () => {
@@ -811,12 +806,12 @@ exec ${REAL_GIT} "$@"
 			'checks:\n  - name: unit\n    command: "echo ran-unit"\n  - name: other\n    command: "echo ran-other"\n',
 		);
 		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-mc09-")),
+			await mkdtemp(join(tmpdir(), "lapdog-mc09-")),
 			"posts.log",
 		);
 		const result = runCli(repo, ["--only", "unit,other"], {
 			GH_STATUSES:
-				'[{"state":"success","context":"local-ci/unit"},{"state":"success","context":"local-ci/other"}]',
+				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(0);
@@ -831,7 +826,7 @@ exec ${REAL_GIT} "$@"
 		const result = runCli(repo, ["unit"]);
 		expect(result.status).toBe(2);
 		expect(result.stderr.trim()).toBe(
-			'error: unexpected argument "unit"; local-ci checks takes no positional arguments',
+			'error: unexpected argument "unit"; lapdog checks takes no positional arguments',
 		);
 	});
 
@@ -840,7 +835,7 @@ exec ${REAL_GIT} "$@"
 			"checks:\n  - name: pass\n    command: echo ok\n  - name: fail\n    command: exit 3\n  - name: other\n    command: echo other\n",
 		);
 		const result = runCli(repo, ["--only", "fail,pass"], {
-			GH_STATUSES: '[{"state":"success","context":"local-ci/pass"}]',
+			GH_STATUSES: '[{"state":"success","context":"lapdog/pass"}]',
 		});
 		expect(result.status).toBe(1);
 		expect(result.stdout).toContain("pass  skipped  already passed");
@@ -879,8 +874,8 @@ exec ${REAL_GIT} "$@"
 					expect(result.status, label).toBe(0);
 					expect(result.stdout, label).toContain("lint  passed");
 					expect(result.stdout, label).toContain("unit  passed");
-					expect(posts, label).toContain("context=local-ci/lint");
-					expect(posts, label).toContain("context=local-ci/unit");
+					expect(posts, label).toContain("context=lapdog/lint");
+					expect(posts, label).toContain("context=lapdog/unit");
 					expect(trace, label).toContain("ran-lint");
 					expect(trace, label).toContain("ran-unit");
 				},
@@ -892,7 +887,7 @@ exec ${REAL_GIT} "$@"
 				assert: ({ result, label, posts, trace }) => {
 					expect(result.status, label).toBe(0);
 					expect(result.stdout, label).toContain("unit  passed");
-					expect(posts.match(/context=local-ci\/unit/g), label).toHaveLength(2); // one pending, one result — never two Runs
+					expect(posts.match(/context=lapdog\/unit/g), label).toHaveLength(2); // one pending, one result — never two Runs
 					expect(posts.match(/state=pending/g), label).toHaveLength(1);
 					expect(posts.match(/state=success/g), label).toHaveLength(1);
 					expect(trace.match(/ran-unit/g), label).toHaveLength(1);
@@ -904,7 +899,7 @@ exec ${REAL_GIT} "$@"
 				label: "the all-already-passed count uses the unique selection",
 				args: ["--only", "unit,unit"],
 				env: {
-					GH_STATUSES: '[{"state":"success","context":"local-ci/unit"}]',
+					GH_STATUSES: '[{"state":"success","context":"lapdog/unit"}]',
 				},
 				assert: ({ result, label, sha, posts, trace }) => {
 					expect(result.status, label).toBe(0);
@@ -926,9 +921,9 @@ exec ${REAL_GIT} "$@"
 					expect(result.stdout, label).toContain("unit  passed");
 					expect(result.stdout, label).not.toContain("lint");
 					expect(result.stdout, label).not.toContain("other");
-					expect(posts, label).toContain("context=local-ci/unit");
-					expect(posts, label).not.toContain("local-ci/lint");
-					expect(posts, label).not.toContain("local-ci/other");
+					expect(posts, label).toContain("context=lapdog/unit");
+					expect(posts, label).not.toContain("lapdog/lint");
+					expect(posts, label).not.toContain("lapdog/other");
 					expect(trace, label).toContain("ran-unit");
 					expect(trace, label).not.toContain("ran-lint");
 				},
@@ -958,7 +953,7 @@ exec ${REAL_GIT} "$@"
 		];
 		for (const { label, args, env, assert } of cases) {
 			const repo = await makeRepo(config);
-			const dir = await mkdtemp(join(tmpdir(), "local-ci-only-edge-"));
+			const dir = await mkdtemp(join(tmpdir(), "lapdog-only-edge-"));
 			const trace = join(dir, "trace.log");
 			const postLog = join(dir, "posts.log");
 			const result = runCli(repo, args, {
@@ -979,7 +974,7 @@ exec ${REAL_GIT} "$@"
 	test("an invalid config surfaces before --only validation, with nothing pushed or posted", async () => {
 		const repo = await makeRepo("checks:\n  - name: unit\n    timeout: 2\n");
 		await installGitShim(repo, "record-push");
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-only-order-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-only-order-"));
 		const pushLog = join(dir, "push.log");
 		const postLog = join(dir, "posts.log");
 		const result = runCli(repo, ["--only", "verfy"], {
@@ -989,7 +984,7 @@ exec ${REAL_GIT} "$@"
 		expect(result.status).toBe(1);
 		// The config error wins: exit 1, and validateOnly's message never ran.
 		expect(result.stderr.trim()).toBe(
-			"error: local-ci.yml is invalid\nchecks[0].command: has no command; add one, e.g. command: pnpm test",
+			"error: lapdog.yml is invalid\nchecks[0].command: has no command; add one, e.g. command: pnpm test",
 		);
 		expect(result.stderr).not.toContain("--only");
 		expect(await readIfPresent(pushLog)).toBe("");
@@ -1002,7 +997,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(config);
 		await installGitShim(repo, "trace-push");
 		const trace = join(
-			await mkdtemp(join(tmpdir(), "local-ci-mc01-")),
+			await mkdtemp(join(tmpdir(), "lapdog-mc01-")),
 			"trace.log",
 		);
 		// One interleaved log: git push, every Commit Status post, and each
@@ -1010,19 +1005,19 @@ exec ${REAL_GIT} "$@"
 		const result = runCli(repo, [], {
 			TRACE: trace,
 			GH_POST_LOG: trace,
-			GH_STATUSES: '[{"state":"success","context":"local-ci/done"}]',
+			GH_STATUSES: '[{"state":"success","context":"lapdog/done"}]',
 		});
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("done  skipped  already passed");
 		const traceText = await readFile(trace, "utf8");
 		expect(traceText).toContain(
-			"-f state=pending -f context=local-ci/one -f description=running…",
+			"-f state=pending -f context=lapdog/one -f description=running…",
 		);
 		expect(traceText).toContain(
-			"-f state=pending -f context=local-ci/two -f description=running…",
+			"-f state=pending -f context=lapdog/two -f description=running…",
 		);
 		// No pending for the Check that is not about to run.
-		expect(traceText).not.toContain("local-ci/done");
+		expect(traceText).not.toContain("lapdog/done");
 		expect(traceText).not.toContain("ran-done");
 		// The push precedes the pending posts, and every pending post precedes
 		// its Check's execution.
@@ -1036,7 +1031,7 @@ exec ${REAL_GIT} "$@"
 			traceText.indexOf("ran-two"),
 		);
 		expect(traceText).toContain(
-			"-f state=success -f context=local-ci/one -f description=passed in 1s",
+			"-f state=success -f context=lapdog/one -f description=passed in 1s",
 		);
 	});
 
@@ -1049,10 +1044,10 @@ exec ${REAL_GIT} "$@"
   - name: slow
     command: "sleep 0.3"
 `);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-task5-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-task5-"));
 		const postLog = join(dir, "posts.log");
 		await mkdir(
-			join(repo.dir, ".git", "local-ci/logs", repo.sha.slice(0, 7), "slow.log"),
+			join(repo.dir, ".git", "lapdog/logs", repo.sha.slice(0, 7), "slow.log"),
 			{ recursive: true },
 		);
 		const result = runCli(repo, [], { GH_POST_LOG: postLog });
@@ -1060,11 +1055,9 @@ exec ${REAL_GIT} "$@"
 		expect(result.stderr).toContain("EISDIR");
 		const posts = await readFile(postLog, "utf8");
 		for (const name of ["instant", "slow"]) {
-			expect(posts).toContain(`state=pending -f context=local-ci/${name}`);
+			expect(posts).toContain(`state=pending -f context=lapdog/${name}`);
 			expect(
-				posts.match(
-					new RegExp(`state=success .*context=local-ci/${name}`, "g"),
-				),
+				posts.match(new RegExp(`state=success .*context=lapdog/${name}`, "g")),
 			).toHaveLength(1);
 		}
 		expect(posts).not.toContain("state=error");
@@ -1085,13 +1078,10 @@ exec ${REAL_GIT} "$@"
     command: "echo $$ > $READY/second.pid; sleep 9871"
 `;
 		const repo = await makeRepo(config);
-		const ready = join(
-			await mkdtemp(join(tmpdir(), "local-ci-mc02-")),
-			"ready",
-		);
+		const ready = join(await mkdtemp(join(tmpdir(), "lapdog-mc02-")), "ready");
 		await mkdir(ready);
 		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-mc02-")),
+			await mkdtemp(join(tmpdir(), "lapdog-mc02-")),
 			"posts.log",
 		);
 		const runner = spawnCli(repo, ["-j", "2"], {
@@ -1128,13 +1118,13 @@ exec ${REAL_GIT} "$@"
 			// interrupted, including the never-started one.
 			const posts = await readFile(postLog, "utf8");
 			expect(posts).toContain(
-				"-f state=error -f context=local-ci/first -f description=interrupted",
+				"-f state=error -f context=lapdog/first -f description=interrupted",
 			);
 			expect(posts).toContain(
-				"-f state=error -f context=local-ci/stubborn -f description=interrupted",
+				"-f state=error -f context=lapdog/stubborn -f description=interrupted",
 			);
 			expect(posts).toContain(
-				"-f state=error -f context=local-ci/second -f description=interrupted",
+				"-f state=error -f context=lapdog/second -f description=interrupted",
 			);
 			expect(posts).not.toContain("state=success");
 			expect(posts).not.toContain("state=failure");
@@ -1171,7 +1161,7 @@ exec ${REAL_GIT} "$@"
 			    command: "echo $$ > $READY/slow.pid; sleep 30"
 		`),
 		);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-task6-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-task6-"));
 		const ready = join(dir, "ready");
 		await mkdir(ready);
 		const postLog = join(dir, "posts.log");
@@ -1181,7 +1171,7 @@ exec ${REAL_GIT} "$@"
 			runner.child.kill("SIGHUP");
 			expect(await runner.exited).toBe(130);
 			expect(await readFile(postLog, "utf8")).toContain(
-				"-f state=error -f context=local-ci/slow -f description=interrupted",
+				"-f state=error -f context=lapdog/slow -f description=interrupted",
 			);
 		} finally {
 			const pid = Number(await readIfPresent(join(ready, "slow.pid")));
@@ -1203,7 +1193,7 @@ exec ${REAL_GIT} "$@"
 			'checks:\n  - name: a\n    command: "echo a"\n  - name: b\n    command: "echo b"\n',
 		);
 		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-mc42-")),
+			await mkdtemp(join(tmpdir(), "lapdog-mc42-")),
 			"posts.log",
 		);
 		// Wait until both result requests are in flight and no Check is running.
@@ -1220,8 +1210,8 @@ exec ${REAL_GIT} "$@"
 		expect(await runner.exited).toBe(130);
 		const posts = await readFile(postLog, "utf8");
 		expect(posts.match(/state=success/g)).toHaveLength(2);
-		expect(posts).toContain("-f context=local-ci/a");
-		expect(posts).toContain("-f context=local-ci/b");
+		expect(posts).toContain("-f context=lapdog/a");
+		expect(posts).toContain("-f context=lapdog/b");
 		expect(posts).not.toContain("state=error");
 	});
 
@@ -1231,7 +1221,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			'checks:\n  - name: a\n    command: "echo a"\n  - name: b\n    command: "echo b"\n',
 		);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const postLog = join(dir, "posts.log");
 		const applyLog = join(dir, "applies.log");
 		// Pending posts take 3s and every other post is fast, so without
@@ -1253,10 +1243,10 @@ exec ${REAL_GIT} "$@"
 			const applies = await readIfPresent(applyLog);
 			for (const name of ["a", "b"]) {
 				const pending = applies.indexOf(
-					`state=pending -f context=local-ci/${name}`,
+					`state=pending -f context=lapdog/${name}`,
 				);
 				const interrupted = applies.indexOf(
-					`state=error -f context=local-ci/${name}`,
+					`state=error -f context=lapdog/${name}`,
 				);
 				expect(pending).toBeGreaterThanOrEqual(0);
 				expect(interrupted).toBeGreaterThan(pending);
@@ -1278,7 +1268,7 @@ exec ${REAL_GIT} "$@"
 			    command: "echo $$ > $READY/slow.pid; sleep 9871"
 		`);
 		const repo = await makeRepo(config);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const ready = join(dir, "ready");
 		await mkdir(ready);
 		const trace = join(dir, "trace.log");
@@ -1295,28 +1285,28 @@ exec ${REAL_GIT} "$@"
 			await waitUntil(
 				async () =>
 					(await readIfPresent(postLog)).includes(
-						"state=success -f context=local-ci/quick",
+						"state=success -f context=lapdog/quick",
 					) && existsSync(join(ready, "slow.pid")),
 			);
 			runner.child.kill("SIGTERM");
 			expect(await runner.exited).toBe(130);
 			const posts = await readFile(postLog, "utf8");
 			expect(posts).toContain(
-				"-f state=success -f context=local-ci/quick -f description=passed in 1s",
+				"-f state=success -f context=lapdog/quick -f description=passed in 1s",
 			);
 			expect(posts).toContain(
-				"-f state=error -f context=local-ci/slow -f description=interrupted",
+				"-f state=error -f context=lapdog/slow -f description=interrupted",
 			);
 			expect(
-				posts.match(/state=success -f context=local-ci\/quick/g),
+				posts.match(/state=success -f context=lapdog\/quick/g),
 			).toHaveLength(1);
 			expect(await readIfPresent(applyLog)).toContain(
-				"state=success -f context=local-ci/quick",
+				"state=success -f context=lapdog/quick",
 			);
 			// quick's pending was replaced by its result, in order.
 			expect(
-				posts.indexOf("state=pending -f context=local-ci/quick"),
-			).toBeLessThan(posts.indexOf("state=success -f context=local-ci/quick"));
+				posts.indexOf("state=pending -f context=lapdog/quick"),
+			).toBeLessThan(posts.indexOf("state=success -f context=lapdog/quick"));
 		} finally {
 			const pgid = Number(await readIfPresent(join(ready, "slow.pid")));
 			if (Number.isInteger(pgid) && pgid > 0) {
@@ -1336,7 +1326,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			'checks:\n  - name: only\n    command: "echo $$ > $READY/only.pid; sleep 9871"\n',
 		);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const ready = join(dir, "ready");
 		await mkdir(ready);
 		const postLog = join(dir, "posts.log");
@@ -1397,7 +1387,7 @@ exec ${REAL_GIT} "$@"
 	}, async () => {
 		const repo = await makeRepo();
 		await installGitShim(repo, "slow-push");
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const pushPidFile = join(dir, "push.pid");
 		const postLog = join(dir, "posts.log");
 		const applyLog = join(dir, "applies.log");
@@ -1438,7 +1428,7 @@ exec ${REAL_GIT} "$@"
 		const config =
 			'checks:\n  - name: a\n    command: "echo $$ > $READY/a.pid; sleep 9871"\n  - name: b\n    command: "echo $$ > $READY/b.pid; sleep 9871"\n  - name: c\n    command: "echo $$ > $READY/c.pid; sleep 9871"\n';
 		const repo = await makeRepo(config);
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const ready = join(dir, "ready");
 		await mkdir(ready);
 		const postLog = join(dir, "posts.log");
@@ -1467,7 +1457,7 @@ exec ${REAL_GIT} "$@"
 			expect(Date.now() - signaled).toBeLessThan(14000);
 			const posts = await readFile(postLog, "utf8");
 			expect(posts).toContain(
-				"-f state=error -f context=local-ci/a -f description=interrupted",
+				"-f state=error -f context=lapdog/a -f description=interrupted",
 			);
 			// The budget ran out mid-shutdown: the later posts were skipped.
 			expect(posts.match(/state=error/g)).toHaveLength(1);
@@ -1490,7 +1480,7 @@ exec ${REAL_GIT} "$@"
 	}, async () => {
 		const repo = await makeRepo();
 		await installGitShim(repo, "block-git");
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const pidFile = join(dir, "blocked.pid");
 		const runner = spawnCli(repo, [], {
 			BLOCK_GIT_ARGS: "remote.origin.url",
@@ -1523,7 +1513,7 @@ exec ${REAL_GIT} "$@"
 	}, async () => {
 		const repo = await makeRepo();
 		await installGitShim(repo, "block-git");
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const pidFile = join(dir, "blocked.pid");
 		const runner = spawnCli(repo, [], {
 			BLOCK_GIT_ARGS: "--porcelain",
@@ -1556,7 +1546,7 @@ exec ${REAL_GIT} "$@"
 	}, async () => {
 		const repo = await makeRepo();
 		await installGitShim(repo, "block-git");
-		const dir = await mkdtemp(join(tmpdir(), "local-ci-sig-"));
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const pidFile = join(dir, "blocked.pid");
 		const heldPidFile = join(dir, "held.pid");
 		const runner = spawnCli(repo, [], {
@@ -1598,10 +1588,10 @@ exec ${REAL_GIT} "$@"
 	test("the stateful signal handler is installed before the early one is removed", async () => {
 		const repo = await makeRepo();
 		const swapLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-sig-")),
+			await mkdtemp(join(tmpdir(), "lapdog-sig-")),
 			"swap.log",
 		);
-		const result = runCli(repo, [], { LOCAL_CI_SWAP_LOG: swapLog });
+		const result = runCli(repo, [], { LAPDOG_SWAP_LOG: swapLog });
 		expect(result.status).toBe(0);
 		const swap = (await readFile(swapLog, "utf8")).trim().split("\n");
 		expect(swap.indexOf("stateful-installed")).toBeGreaterThanOrEqual(0);
@@ -1616,7 +1606,7 @@ exec ${REAL_GIT} "$@"
 		);
 		await installGitShim(repo, "count-slug");
 		const slugLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-sig-")),
+			await mkdtemp(join(tmpdir(), "lapdog-sig-")),
 			"slug.log",
 		);
 		const result = runCli(repo, [], { SLUG_LOG: slugLog });
@@ -1632,14 +1622,14 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo();
 		await installGitShim(repo, "count-slug");
 		const slugLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-sig-")),
+			await mkdtemp(join(tmpdir(), "lapdog-sig-")),
 			"slug.log",
 		);
 		const result = runCli(repo, [], { SLUG_LOG: slugLog, SLUG_FAIL: "1" });
 		expect(result.status).toBe(1);
 		// Today's failure shape: the posting error names the context and the fix.
 		expect(result.stderr).toContain(
-			"error: failed to post Commit Status local-ci/unit to GitHub; run gh auth login, then local-ci",
+			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog",
 		);
 		// The failed lookup is cached like a successful one: one invocation
 		// across the statuses read and every post.
@@ -1653,7 +1643,7 @@ exec ${REAL_GIT} "$@"
 		git(["push", "-q", "-u", "origin", "feature/login"], repo.dir);
 		await installGitShim(repo, "record-push");
 		const pushLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-no-push-")),
+			await mkdtemp(join(tmpdir(), "lapdog-no-push-")),
 			"push.log",
 		);
 		const result = runCli(repo, ["--no-push"], { NO_PUSH_LOG: pushLog });
@@ -1666,13 +1656,10 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo();
 		await installGitShim(repo, "record-env");
 		const gitLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-env-")),
+			await mkdtemp(join(tmpdir(), "lapdog-env-")),
 			"git.log",
 		);
-		const ghLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-env-")),
-			"gh.log",
-		);
+		const ghLog = join(await mkdtemp(join(tmpdir(), "lapdog-env-")), "gh.log");
 		const result = runCli(repo, [], { GIT_ENV_LOG: gitLog, GH_ENV_LOG: ghLog });
 		expect(result.status).toBe(0);
 		expect(
@@ -1694,11 +1681,11 @@ exec ${REAL_GIT} "$@"
 			"checks:\n  - name: a\n    command: echo a\n  - name: b\n    command: echo b\n",
 		);
 		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-post-")),
+			await mkdtemp(join(tmpdir(), "lapdog-post-")),
 			"posts.log",
 		);
 		const result = runCli(repo, [], {
-			GH_FAIL_CONTEXT: "local-ci/b",
+			GH_FAIL_CONTEXT: "lapdog/b",
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(1);
@@ -1706,7 +1693,7 @@ exec ${REAL_GIT} "$@"
 			`posted 1 Commit Status to ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
 		expect(result.stderr).toContain(
-			"error: failed to post Commit Status local-ci/b to GitHub; run gh auth login, then local-ci",
+			"error: failed to post Commit Status lapdog/b to GitHub; run gh auth login, then lapdog",
 		);
 		const posts = await readFile(postLog, "utf8");
 		expect(posts).toContain("state=success");
@@ -1718,7 +1705,7 @@ exec ${REAL_GIT} "$@"
 		const result = runCli(repo, [], { GH_POST_FAIL: "1" });
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain(
-			"error: failed to post Commit Status local-ci/unit to GitHub; run gh auth login, then local-ci",
+			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog",
 		);
 		expect(result.stdout).not.toContain("posted 1 Commit Status");
 	});
@@ -1730,7 +1717,7 @@ exec ${REAL_GIT} "$@"
 		const result = runCli(repo, [], { GH_PENDING_FAIL: "1" });
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain(
-			"error: failed to post Commit Status local-ci/unit to GitHub; run gh auth login, then local-ci",
+			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog",
 		);
 		expect(result.stdout).toContain("unit  passed");
 		expect(result.stdout).toContain("posted 1 Commit Status to");
@@ -1765,7 +1752,7 @@ exec ${REAL_GIT} "$@"
     depends_on: [base]
 `);
 		const rerunResult = runCli(rerun, [], {
-			GH_STATUSES: '[{"state":"success","context":"local-ci/base"}]',
+			GH_STATUSES: '[{"state":"success","context":"lapdog/base"}]',
 		});
 		expect(rerunResult.status).toBe(0);
 		expect(rerunResult.stdout).toContain("base  passed");
@@ -1791,7 +1778,7 @@ exec ${REAL_GIT} "$@"
 		expect(result.status, allOutput(result)).toBe(0);
 		expect((await readFile(runLog, "utf8")).match(/ran/g)).toHaveLength(1);
 		const posts = await readFile(postLog, "utf8");
-		expect(posts.match(/context=local-ci\/dependent/g)).toHaveLength(2); // one pending, one result
+		expect(posts.match(/context=lapdog\/dependent/g)).toHaveLength(2); // one pending, one result
 		expect(result.stdout.match(/dependent +passed/g)).toHaveLength(1);
 	});
 
@@ -1867,10 +1854,7 @@ exec ${REAL_GIT} "$@"
 		await writeFile(join(repo.dir, "src/generated/out.ts"), "generated");
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "source change"], repo.dir);
-		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-p4-")),
-			"posts",
-		);
+		const postLog = join(await mkdtemp(join(tmpdir(), "lapdog-p4-")), "posts");
 		const result = runCli(repo, ["--force"], { GH_POST_LOG: postLog });
 		expect(result.status).toBe(0);
 		expect(result.stdout).toMatch(/source\s+passed/);
@@ -1879,7 +1863,7 @@ exec ${REAL_GIT} "$@"
 		expect(existsSync(join(repo.dir, "generated-ran"))).toBe(false);
 		const posts = await readFile(postLog, "utf8");
 		expect(posts).toContain("state=success");
-		expect(posts).toContain("context=local-ci/generated");
+		expect(posts).toContain("context=lapdog/generated");
 		expect(posts).toContain("description=no matching changes");
 		const empty = await makeRepo(
 			`checks:\n  - name: empty\n    command: echo bad\n    run_if_changed: []\n`,
@@ -1910,16 +1894,16 @@ exec ${REAL_GIT} "$@"
 	});
 
 	test("MC-43 MC-44 MC-45: copy runs the Check in a fresh copy of its folder at the tested commit", async () => {
-		const out = await mkdtemp(join(tmpdir(), "local-ci-copy-out-"));
+		const out = await mkdtemp(join(tmpdir(), "lapdog-copy-out-"));
 		const config = `checks:
   - name: inside
     copy: ./app/
-    command: 'ls -A > "$OUT/listing"; pwd > "$OUT/cwd"; printf %s "$LOCAL_CI_ROOT" > "$OUT/root"; cat committed.txt > "$OUT/content"'
+    command: 'ls -A > "$OUT/listing"; pwd > "$OUT/cwd"; printf %s "$LAPDOG_ROOT" > "$OUT/root"; cat committed.txt > "$OUT/content"'
   - name: kept
     copy: app
     command: 'pwd > "$OUT/kept-cwd"; echo kept-output; exit 3'
   - name: plain
-    command: 'printf %s "$LOCAL_CI_ROOT" > "$OUT/plain-root"; pwd > "$OUT/plain-cwd"'
+    command: 'printf %s "$LAPDOG_ROOT" > "$OUT/plain-root"; pwd > "$OUT/plain-cwd"'
 `;
 		const repo = await makeRepo(config);
 		await mkdir(join(repo.dir, "app/nested"), { recursive: true });
@@ -1950,7 +1934,7 @@ exec ${REAL_GIT} "$@"
 		expect(await readFile(join(out, "content"), "utf8")).toBe("committed\n");
 		const cwd = (await readFile(join(out, "cwd"), "utf8")).trim();
 		expect(cwd.startsWith(join(repo.dir, ""))).toBe(false);
-		// MC-44: LOCAL_CI_ROOT is the worktree, for copied and in-place Checks.
+		// MC-44: LAPDOG_ROOT is the worktree, for copied and in-place Checks.
 		const root = git(["rev-parse", "--show-toplevel"], repo.dir);
 		expect(await readFile(join(out, "root"), "utf8")).toBe(root);
 		expect(await readFile(join(out, "plain-root"), "utf8")).toBe(root);
@@ -1960,15 +1944,15 @@ exec ${REAL_GIT} "$@"
 		const keptCwd = (await readFile(join(out, "kept-cwd"), "utf8")).trim();
 		expect(existsSync(join(keptCwd, "committed.txt"))).toBe(true);
 		const log = await readFile(
-			join(repo.dir, ".git/local-ci/logs", sha.slice(0, 7), "kept.log"),
+			join(repo.dir, ".git/lapdog/logs", sha.slice(0, 7), "kept.log"),
 			"utf8",
 		);
-		expect(log).toBe(`kept-output\nlocal-ci: copy of app kept in ${keptCwd}\n`);
-		expect(result.stdout).toContain(`local-ci: copy of app kept in ${keptCwd}`);
+		expect(log).toBe(`kept-output\nlapdog: copy of app kept in ${keptCwd}\n`);
+		expect(result.stdout).toContain(`lapdog: copy of app kept in ${keptCwd}`);
 	});
 
 	test("MC-46: copy of a folder that is missing at the tested commit fails the Check without running it", async () => {
-		const out = await mkdtemp(join(tmpdir(), "local-ci-copy-missing-"));
+		const out = await mkdtemp(join(tmpdir(), "lapdog-copy-missing-"));
 		const repo = await makeRepo(
 			`checks:\n  - name: missing\n    copy: nope\n    command: 'touch "$OUT/ran"'\n  - name: file\n    copy: tracked.txt\n    command: 'touch "$OUT/ran"'\n`,
 		);
@@ -1977,10 +1961,10 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout.split("\n")).toContain("missing  failed   1s  exit 1");
 		expect(result.stdout.split("\n")).toContain("file     failed   1s  exit 1");
 		expect(result.stdout).toContain(
-			`local-ci: copy: nope is not a folder at ${repo.sha.slice(0, 7)}; fix copy in local-ci.yml`,
+			`lapdog: copy: nope is not a folder at ${repo.sha.slice(0, 7)}; fix copy in lapdog.yml`,
 		);
 		expect(result.stdout).toContain(
-			`local-ci: copy: tracked.txt is not a folder at ${repo.sha.slice(0, 7)}`,
+			`lapdog: copy: tracked.txt is not a folder at ${repo.sha.slice(0, 7)}`,
 		);
 		expect(existsSync(join(out, "ran"))).toBe(false);
 	});
@@ -2042,11 +2026,11 @@ exec ${REAL_GIT} "$@"
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "unrelated change"], repo.dir);
 		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-p4-passed-")),
+			await mkdtemp(join(tmpdir(), "lapdog-p4-passed-")),
 			"posts",
 		);
 		const result = runCli(repo, [], {
-			GH_STATUSES: '[{"state":"success","context":"local-ci/docs"}]',
+			GH_STATUSES: '[{"state":"success","context":"lapdog/docs"}]',
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(0);
@@ -2064,7 +2048,7 @@ exec ${REAL_GIT} "$@"
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "unrelated change"], repo.dir);
 		const postLog = join(
-			await mkdtemp(join(tmpdir(), "local-ci-p4-all-skipped-")),
+			await mkdtemp(join(tmpdir(), "lapdog-p4-all-skipped-")),
 			"posts",
 		);
 		const result = runCli(repo, [], { GH_POST_LOG: postLog });
@@ -2100,7 +2084,7 @@ exec ${REAL_GIT} "$@"
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "test change"], repo.dir);
 		const result = runCli(repo, ["--only", "unit"], {
-			GH_STATUSES: '[{"state":"success","context":"local-ci/build"}]',
+			GH_STATUSES: '[{"state":"success","context":"lapdog/build"}]',
 		});
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("build  passed");
@@ -2118,7 +2102,7 @@ exec ${REAL_GIT} "$@"
 		const gitDir = await resolveGitDir(linked);
 		expect(
 			existsSync(
-				join(gitDir, "local-ci", "logs", root.sha.slice(0, 7), "unit.log"),
+				join(gitDir, "lapdog", "logs", root.sha.slice(0, 7), "unit.log"),
 			),
 		).toBe(true);
 	});

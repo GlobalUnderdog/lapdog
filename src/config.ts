@@ -19,7 +19,7 @@ export function formatConfigError(error: z.ZodError): string {
 		const path = formatPath(issue.path);
 		return path === "" ? issue.message : `${path}: ${issue.message}`;
 	});
-	return ["error: local-ci.yml is invalid", ...lines].join("\n");
+	return ["error: lapdog.yml is invalid", ...lines].join("\n");
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -195,7 +195,7 @@ function validateGraph(
 	for (const check of config.checks) visit(check.name);
 }
 
-const CONFIG_FIELDS = "local-ci.yml must be a map of timeout, jobs, and checks";
+const CONFIG_FIELDS = "lapdog.yml must be a map of timeout, jobs, and checks";
 
 const ConfigInputSchema = z.strictObject(
 	{
@@ -234,7 +234,7 @@ export const ConfigSchema = ConfigInputSchema.superRefine(
 // depends_on defaults to [], so both are always present downstream.
 export type Check = z.output<typeof ConfigSchema>["checks"][number];
 
-// The Run's default job limit from local-ci.yml; --jobs overrides it.
+// The Run's default job limit from lapdog.yml; --jobs overrides it.
 export type ConfigJobs = z.output<typeof ConfigSchema>["jobs"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -247,14 +247,14 @@ export async function loadChecks(): Promise<{
 }> {
 	let doc: unknown;
 	try {
-		doc = YAML.parse(await readFile("local-ci.yml", "utf8"));
+		doc = YAML.parse(await readFile("lapdog.yml", "utf8"));
 	} catch {
-		throw new Error("error: local-ci.yml: invalid YAML");
+		throw new Error("error: lapdog.yml: invalid YAML");
 	}
 	// v0.1.0 wrote checks as a map of name to command; that form is gone.
 	if (isRecord(doc) && isRecord(doc.checks))
 		throw new Error(
-			"error: local-ci.yml: checks must be a list; see usage.md for the list form",
+			"error: lapdog.yml: checks must be a list; see usage.md for the list form",
 		);
 	const parsed = ConfigSchema.safeParse(doc);
 	if (!parsed.success) throw new Error(formatConfigError(parsed.error));

@@ -4,15 +4,15 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // End-to-end: real git push and real Commit Statuses on this GitHub repo.
-// Opt in with LOCAL_CI_E2E=1 (`pnpm test:e2e`). Needs a gh login (or
+// Opt in with LAPDOG_E2E=1 (`pnpm test:e2e`). Needs a gh login (or
 // GH_TOKEN) that can push branches and write statuses to the repo.
 import { afterAll, describe, expect, test } from "vitest";
 
-const BIN = join(process.cwd(), "bin/local-ci.js");
+const BIN = join(process.cwd(), "bin/lapdog.js");
 // Seconds before the `slow` Check is killed. Short, because the test only
 // needs the timeout path to fire.
-const TIMEOUT = Number(process.env.LOCAL_CI_E2E_TIMEOUT ?? "0.5");
-const PREFIX = "local-ci-e2e/";
+const TIMEOUT = Number(process.env.LAPDOG_E2E_TIMEOUT ?? "0.5");
+const PREFIX = "lapdog-e2e/";
 
 function run(cmd: string, args: string[], cwd: string) {
 	return execFileSync(cmd, args, {
@@ -43,13 +43,13 @@ const pushed: { dir: string; branch: string }[] = [];
 async function makeRepo(
 	slowTimeout = TIMEOUT,
 ): Promise<{ dir: string; branch: string }> {
-	const dir = await mkdtemp(join(tmpdir(), "local-ci-e2e-"));
+	const dir = await mkdtemp(join(tmpdir(), "lapdog-e2e-"));
 	const branch = branchName();
 	run("git", ["init", "-q", "-b", branch], dir);
-	run("git", ["config", "user.name", "local-ci e2e"], dir);
+	run("git", ["config", "user.name", "lapdog e2e"], dir);
 	run(
 		"git",
-		["config", "user.email", "local-ci-e2e@users.noreply.github.com"],
+		["config", "user.email", "lapdog-e2e@users.noreply.github.com"],
 		dir,
 	);
 	// Push with gh's token only, whatever helpers the machine has configured.
@@ -65,24 +65,24 @@ async function makeRepo(
 		dir,
 	);
 	await writeFile(
-		join(dir, "local-ci.yml"),
+		join(dir, "lapdog.yml"),
 		`checks:\n  - name: pass\n    command: "true"\n  - name: fail\n    command: "false"\n  - name: slow\n    command: sleep 30\n    timeout: ${slowTimeout}\n`,
 	);
 	await writeFile(join(dir, "id.txt"), `${branch}\n`);
 	run("git", ["add", "."], dir);
-	run("git", ["commit", "-qm", `local-ci e2e ${branch}`], dir);
+	run("git", ["commit", "-qm", `lapdog e2e ${branch}`], dir);
 	pushed.push({ dir, branch });
 	return { dir, branch };
 }
-function localCi(dir: string, args: string[] = []) {
+function lapdog(dir: string, args: string[] = []) {
 	return spawnSync(process.execPath, [BIN, ...args], {
 		cwd: dir,
-		// Never take the real ~/.cache/local-ci.lock; each e2e Run gets its own.
+		// Never take the real ~/.cache/lapdog.lock; each e2e Run gets its own.
 		env: {
 			...process.env,
-			LOCAL_CI_LOCK: join(
+			LAPDOG_LOCK: join(
 				tmpdir(),
-				`local-ci-e2e-${Math.random().toString(36).slice(2)}.lock`,
+				`lapdog-e2e-${Math.random().toString(36).slice(2)}.lock`,
 			),
 		},
 		encoding: "utf8",
@@ -90,15 +90,15 @@ function localCi(dir: string, args: string[] = []) {
 	});
 }
 // Spawns the Runner asynchronously so a test can poll GitHub while it runs.
-function localCiAsync(dir: string) {
+function lapdogAsync(dir: string) {
 	const child = spawn(process.execPath, [BIN], {
 		cwd: dir,
-		// Never take the real ~/.cache/local-ci.lock; each e2e Run gets its own.
+		// Never take the real ~/.cache/lapdog.lock; each e2e Run gets its own.
 		env: {
 			...process.env,
-			LOCAL_CI_LOCK: join(
+			LAPDOG_LOCK: join(
 				tmpdir(),
-				`local-ci-e2e-${Math.random().toString(36).slice(2)}.lock`,
+				`lapdog-e2e-${Math.random().toString(36).slice(2)}.lock`,
 			),
 		},
 		stdio: ["ignore", "pipe", "pipe"],
@@ -127,7 +127,7 @@ function latestStatuses(sha: string): Record<string, string> {
 			"api",
 			`repos/${slug}/commits/${sha}/status`,
 			"--jq",
-			'.statuses[] | select(.context | startswith("local-ci/")) | "\\(.context)\\t\\(.state)\\t\\(.description)"',
+			'.statuses[] | select(.context | startswith("lapdog/")) | "\\(.context)\\t\\(.state)\\t\\(.description)"',
 		],
 		".",
 	);
@@ -209,16 +209,16 @@ afterAll(() => {
 // driven deterministically with a pending response.
 describe("final-status readiness", () => {
 	const finals = {
-		"local-ci/fail": /^failure: failed in \d+s \(exit 1\)$/,
-		"local-ci/pass": /^success: passed in \d+s$/,
+		"lapdog/fail": /^failure: failed in \d+s \(exit 1\)$/,
+		"lapdog/pass": /^success: passed in \d+s$/,
 	} as const;
 
 	test("a still-pending context never satisfies the final poll", () => {
 		expect(
 			finalStatusesReady(
 				{
-					"local-ci/pass": "pending: running…",
-					"local-ci/fail": "failure: failed in 1s (exit 1)",
+					"lapdog/pass": "pending: running…",
+					"lapdog/fail": "failure: failed in 1s (exit 1)",
 				},
 				finals,
 			),
@@ -229,8 +229,8 @@ describe("final-status readiness", () => {
 		expect(
 			finalStatusesReady(
 				{
-					"local-ci/pass": "success: passed in 4s",
-					"local-ci/fail": "failure: failed in 7s (exit 1)",
+					"lapdog/pass": "success: passed in 4s",
+					"lapdog/fail": "failure: failed in 7s (exit 1)",
 				},
 				finals,
 			),
@@ -239,28 +239,28 @@ describe("final-status readiness", () => {
 
 	test("a missing context never satisfies it", () => {
 		expect(
-			finalStatusesReady({ "local-ci/pass": "success: passed in 4s" }, finals),
+			finalStatusesReady({ "lapdog/pass": "success: passed in 4s" }, finals),
 		).toBe(false);
 	});
 });
 
-describe.skipIf(process.env.LOCAL_CI_E2E !== "1")("local-ci on GitHub", () => {
-	test("MC-05: shows a pending local-ci Commit Status on GitHub while a slow Check still runs", {
+describe.skipIf(process.env.LAPDOG_E2E !== "1")("lapdog on GitHub", () => {
+	test("MC-05: shows a pending lapdog Commit Status on GitHub while a slow Check still runs", {
 		timeout: 180000,
 	}, async () => {
 		const { dir, branch } = await makeRepo(8);
 		const sha = run("git", ["rev-parse", "HEAD"], dir);
 		const short = sha.slice(0, 7);
-		const runner = localCiAsync(dir);
+		const runner = lapdogAsync(dir);
 		// Poll the combined status endpoint while the slow Check (timeout 8s)
-		// still runs; some local-ci/* context must read pending at least once.
+		// still runs; some lapdog/* context must read pending at least once.
 		// The first polls may race the branch push (404), so retry failed reads.
 		let pendingSeen = false;
 		const deadline = Date.now() + 30000;
 		while (!pendingSeen && Date.now() < deadline) {
 			pendingSeen = Object.entries(latestStatusesOrNone(sha)).some(
 				([context, value]) =>
-					context.startsWith("local-ci/") && value.startsWith("pending"),
+					context.startsWith("lapdog/") && value.startsWith("pending"),
 			);
 			if (!pendingSeen) await sleep(300);
 		}
@@ -274,9 +274,9 @@ describe.skipIf(process.env.LOCAL_CI_E2E !== "1")("local-ci on GitHub", () => {
 		// The poll is satisfied only by the final state and description of
 		// every expected context, never by a still-pending one.
 		const finals = {
-			"local-ci/fail": /^failure: failed in \d+s \(exit 1\)$/,
-			"local-ci/pass": /^success: passed in \d+s$/,
-			"local-ci/slow": /^failure: failed in \d+s \(timeout\)$/,
+			"lapdog/fail": /^failure: failed in \d+s \(exit 1\)$/,
+			"lapdog/pass": /^success: passed in \d+s$/,
+			"lapdog/slow": /^failure: failed in \d+s \(timeout\)$/,
 		} as const;
 		const statuses = await eventually(
 			() => latestStatuses(sha),
@@ -293,7 +293,7 @@ describe.skipIf(process.env.LOCAL_CI_E2E !== "1")("local-ci on GitHub", () => {
 		const sha = run("git", ["rev-parse", "HEAD"], dir);
 		const short = sha.slice(0, 7);
 
-		let result = localCi(dir);
+		let result = lapdog(dir);
 		if (result.status !== 1)
 			throw new Error(`first run: ${result.stderr}\n${result.stdout}`);
 		expect(result.stderr).toContain(`pushed ${branch} to origin (${short})`);
@@ -310,23 +310,23 @@ describe.skipIf(process.env.LOCAL_CI_E2E !== "1")("local-ci on GitHub", () => {
 		);
 		expect(head.startsWith(sha)).toBe(true);
 		const finals = {
-			"local-ci/fail": /^failure: failed in \d+s \(exit 1\)$/,
-			"local-ci/pass": /^success: passed in \d+s$/,
-			"local-ci/slow": /^failure: failed in \d+s \(timeout\)$/,
+			"lapdog/fail": /^failure: failed in \d+s \(exit 1\)$/,
+			"lapdog/pass": /^success: passed in \d+s$/,
+			"lapdog/slow": /^failure: failed in \d+s \(timeout\)$/,
 		} as const;
 		let statuses = await eventually(
 			() => latestStatuses(sha),
 			(s) => finalStatusesReady(s, finals),
 		);
-		expect(statuses["local-ci/pass"]).toMatch(/^success: passed in \d+s$/);
-		expect(statuses["local-ci/fail"]).toMatch(
+		expect(statuses["lapdog/pass"]).toMatch(/^success: passed in \d+s$/);
+		expect(statuses["lapdog/fail"]).toMatch(
 			/^failure: failed in \d+s \(exit 1\)$/,
 		);
-		expect(statuses["local-ci/slow"]).toMatch(
+		expect(statuses["lapdog/slow"]).toMatch(
 			/^failure: failed in \d+s \(timeout\)$/,
 		);
 
-		result = localCi(dir);
+		result = lapdog(dir);
 		if (result.status !== 1)
 			throw new Error(`rerun: ${result.stderr}\n${result.stdout}`);
 		expect(result.stderr).toContain(
@@ -338,14 +338,14 @@ describe.skipIf(process.env.LOCAL_CI_E2E !== "1")("local-ci on GitHub", () => {
 		);
 		expect(
 			await eventually(
-				() => statusCount(sha, "local-ci/pass"),
+				() => statusCount(sha, "lapdog/pass"),
 				// Each executed Check posts pending + final: 2 history entries
 				// per context after the initial Run.
 				(count) => count === 2,
 			),
 		).toBe(2);
 
-		result = localCi(dir, ["--force", "--no-push"]);
+		result = lapdog(dir, ["--force", "--no-push"]);
 		if (result.status !== 1)
 			throw new Error(`force: ${result.stderr}\n${result.stdout}`);
 		expect(result.stdout).toMatch(/^pass +passed +\d+s$/m);
@@ -354,7 +354,7 @@ describe.skipIf(process.env.LOCAL_CI_E2E !== "1")("local-ci on GitHub", () => {
 		);
 		expect(
 			await eventually(
-				() => statusCount(sha, "local-ci/pass"),
+				() => statusCount(sha, "lapdog/pass"),
 				// The --force Run adds another pending + final pair: 4 entries.
 				(count) => count === 4,
 			),
@@ -364,9 +364,9 @@ describe.skipIf(process.env.LOCAL_CI_E2E !== "1")("local-ci on GitHub", () => {
 			(s) => finalStatusesReady(s, finals),
 		);
 		expect(Object.keys(statuses).sort()).toEqual([
-			"local-ci/fail",
-			"local-ci/pass",
-			"local-ci/slow",
+			"lapdog/fail",
+			"lapdog/pass",
+			"lapdog/slow",
 		]);
 	});
 });

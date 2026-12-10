@@ -65,7 +65,7 @@ test.each([
 
 	expect(report.posts).toEqual([
 		{
-			context: "local-ci/build",
+			context: "lapdog/build",
 			state: scenario.state,
 			description: scenario.description,
 		},
@@ -77,7 +77,7 @@ test("an all-already-passed selection has a zero-run message and no posts", () =
 	const plan = planRun(checks, {
 		only: ["lint"],
 		force: false,
-		passed: new Set(["local-ci/lint"]),
+		passed: new Set(["lapdog/lint"]),
 		changed: [],
 	});
 
@@ -100,7 +100,7 @@ test("an all-path-skipped selection posts success without the zero-run message",
 
 	expect(report.posts).toEqual([
 		{
-			context: "local-ci/docs",
+			context: "lapdog/docs",
 			state: "success",
 			description: "no matching changes",
 		},
@@ -130,9 +130,9 @@ test("the report uses config order and posts path skips before completed Checks"
 		"docs",
 	]);
 	expect(report.posts.map((post) => post.context)).toEqual([
-		"local-ci/docs",
-		"local-ci/build",
-		"local-ci/lint",
+		"lapdog/docs",
+		"lapdog/build",
+		"lapdog/lint",
 	]);
 	expect(
 		postingOutcome(report, sha, {
@@ -191,15 +191,15 @@ test("shutdown posts only recorded completions and successfully announced unfini
 	const completed = new Map<string, Result>([
 		["build", { check: build, status: "passed", duration: 2 }],
 	]);
-	const pending = new Set(["local-ci/build", "local-ci/lint"]);
+	const pending = new Set(["lapdog/build", "lapdog/lint"]);
 
 	expect(shutdownPosts([build, lint, docs], completed, pending)).toEqual([
 		{
-			context: "local-ci/build",
+			context: "lapdog/build",
 			state: "success",
 			description: "passed in 2s",
 		},
-		{ context: "local-ci/lint", state: "error", description: "interrupted" },
+		{ context: "lapdog/lint", state: "error", description: "interrupted" },
 	]);
 });
 
@@ -210,7 +210,7 @@ test("shutdown can post a completed Check even if its pending post failed", () =
 
 	expect(shutdownPosts([build], completed, new Set())).toEqual([
 		{
-			context: "local-ci/build",
+			context: "lapdog/build",
 			state: "failure",
 			description: "failed in 3s (exit 2)",
 		},

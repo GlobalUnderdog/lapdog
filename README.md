@@ -1,9 +1,9 @@
 <div align="center">
 
-# local-ci
+# lapdog
 
-[![CI](https://github.com/GlobalUnderdog/local-ci/actions/workflows/ci.yml/badge.svg)](https://github.com/GlobalUnderdog/local-ci/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/GlobalUnderdog/local-ci/releases)
+[![CI](https://github.com/GlobalUnderdog/lapdog/actions/workflows/ci.yml/badge.svg)](https://github.com/GlobalUnderdog/lapdog/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/release-v2.0.0-blue)](https://github.com/GlobalUnderdog/lapdog/releases)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.12-brightgreen)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -13,7 +13,7 @@
 
 Your agents already ran the tests locally, yet the PR sits idle in a GitHub runner queue waiting to run them again.
 
-`local-ci` runs a pull request's checks on the Author's own machine instead and posts each result to GitHub as a Commit Status (`local-ci/<check>`). Your `main` branch keeps its normal cloud CI as the neutral authority.
+`lapdog` runs a pull request's checks on the Author's own machine instead and posts each result to GitHub as a Commit Status (`lapdog/<check>`). Your `main` branch keeps its normal cloud CI as the neutral authority.
 
 Works with any repository that uses GitHub pull requests.
 
@@ -21,37 +21,41 @@ Works with any repository that uses GitHub pull requests.
 
 Requires [Node.js 22.12+](https://nodejs.org) and Git. Running checks and publishing screenshot reports also requires an authenticated [GitHub CLI](https://cli.github.com).
 
-Add it as a dev dependency, so the version is pinned in the project next to its `local-ci.yml`, and install the `local-ci` skill, which teaches your coding agent when and how to run it:
+Add it as a dev dependency, so the version is pinned in the project next to its `lapdog.yml`, and install the `lapdog` skill, which teaches your coding agent when and how to run it:
 
 ```sh
 # pnpm
-pnpm add -D github:GlobalUnderdog/local-ci#v1.0.0
-pnpm dlx skills add GlobalUnderdog/local-ci --skill local-ci
+pnpm add -D github:GlobalUnderdog/lapdog#v2.0.0
+pnpm dlx skills add GlobalUnderdog/lapdog --skill lapdog
 
 # npm
-npm i -D github:GlobalUnderdog/local-ci#v1.0.0
-npx skills add GlobalUnderdog/local-ci --skill local-ci
+npm i -D github:GlobalUnderdog/lapdog#v2.0.0
+npx skills add GlobalUnderdog/lapdog --skill lapdog
 
 # bun
-bun add -D github:GlobalUnderdog/local-ci#v1.0.0
-bunx skills add GlobalUnderdog/local-ci --skill local-ci
+bun add -D github:GlobalUnderdog/lapdog#v2.0.0
+bunx skills add GlobalUnderdog/lapdog --skill lapdog
 ```
 
 ```sh
-$ pnpm exec local-ci --version   # or: npx local-ci, bunx local-ci
-1.0.0
+$ pnpm exec lapdog --version   # or: npx lapdog, bunx lapdog
+2.0.0
 ```
 
-For one-off runs use `npx github:GlobalUnderdog/local-ci#v1.0.0`, `pnpm dlx`, or `bunx`; pin a tag for repeatability, because `pnpm dlx` and `bunx` cache the moving `#release` ref.
+For one-off runs use `npx github:GlobalUnderdog/lapdog#v2.0.0`, `pnpm dlx`, or `bunx`; pin a tag for repeatability, because `pnpm dlx` and `bunx` cache the moving `#release` ref.
 
-`main` carries source only; installs come from the [`release`](https://github.com/GlobalUnderdog/local-ci/tree/release) branch and its tags.
+`main` carries source only; installs come from the [`release`](https://github.com/GlobalUnderdog/lapdog/tree/release) branch and its tags.
+
+### Upgrading to 2.0
+
+Install the `lapdog` package and skill, rename your config to `lapdog.yml`, and update scripts to invoke `lapdog`. Use the `LAPDOG_` prefix for environment variables and update any required GitHub status checks to `lapdog/<check>`.
 
 ## Run checks
 
-Commit, then run `local-ci checks`. Existing scripts can still invoke `local-ci` directly.
+Commit, then run `lapdog checks`. Existing scripts can still invoke `lapdog` directly.
 
 ```console
-$ local-ci checks
+$ lapdog checks
 pushed feature/login to origin (3f9c2ab)
 lint       passed   4s
 typecheck  passed  11s
@@ -60,31 +64,31 @@ build      passed  52s
 
 unit output (last 1,500 of 8,432 chars):
  ...
-full log: .git/local-ci/logs/3f9c2ab/unit.log
+full log: .git/lapdog/logs/3f9c2ab/unit.log
 
 posted 4 Commit Statuses to 3f9c2ab; 1 of 4 Checks failed
 ```
 
-Each run: verify the working tree is clean, push the current branch, post a `pending` (`running…`) Commit Status for every Check about to run, run every Check from `local-ci.yml` — a Check with `depends_on` starts once its dependencies pass; the rest run in parallel (each killed after its timeout) — and post one Commit Status per Check. The PR then shows:
+Each run: verify the working tree is clean, push the current branch, post a `pending` (`running…`) Commit Status for every Check about to run, run every Check from `lapdog.yml` — a Check with `depends_on` starts once its dependencies pass; the rest run in parallel (each killed after its timeout) — and post one Commit Status per Check. The PR then shows:
 
 ```
-✓ local-ci/lint        passed in 4s
-✓ local-ci/typecheck   passed in 11s
-✗ local-ci/unit        failed in 7s (exit 1)
-✓ local-ci/build       passed in 52s
+✓ lapdog/lint        passed in 4s
+✓ lapdog/typecheck   passed in 11s
+✗ lapdog/unit        failed in 7s (exit 1)
+✓ lapdog/build       passed in 52s
 ```
 
 Run a subset with `--only`; Checks you don't name are neither run nor posted, so their statuses from earlier Runs stand — but named Checks bring every Check they depend on:
 
 ```console
-$ local-ci checks --only unit
+$ lapdog checks --only unit
 pushed feature/login to origin (3f9c2ab)
 unit  passed   7s
 
 posted 1 Commit Status to 3f9c2ab; all 1 Checks passed
 ```
 
-Checks are declared in `local-ci.yml` at the repository root, as a list:
+Checks are declared in `lapdog.yml` at the repository root, as a list:
 
 ```yaml
 timeout: 60 # seconds per Check; default 60
@@ -106,16 +110,16 @@ checks:
     copy: examples/app # optional; runs in a fresh copy of just this folder
 ```
 
-A Check whose dependency failed, timed out, or was itself blocked doesn't run: it prints `blocked  depends on <names>` and posts `failure` with description `not run; depends on <names>`. An optional `run_if_changed` list uses GitHub Actions-style globs; `!` patterns exclude paths after inclusions. A Check with no matching changed files prints `skipped  no matching changes` and posts success. An optional `copy` folder runs the Check in a fresh temporary copy of only that folder's committed files at the tested commit, deleted when it passes and kept (its path printed in the log) when it fails. Every Check gets `LOCAL_CI_ROOT`, the repository root.
+A Check whose dependency failed, timed out, or was itself blocked doesn't run: it prints `blocked  depends on <names>` and posts `failure` with description `not run; depends on <names>`. An optional `run_if_changed` list uses GitHub Actions-style globs; `!` patterns exclude paths after inclusions. A Check with no matching changed files prints `skipped  no matching changes` and posts success. An optional `copy` folder runs the Check in a fresh temporary copy of only that folder's committed files at the tested commit, deleted when it passes and kept (its path printed in the log) when it fails. Every Check gets `LAPDOG_ROOT`, the repository root.
 
 Key design choices, one line each:
 
 - **Your `gh` token, no shared secret.** Statuses post through the Commit Statuses API with the login you already have; no GitHub App private key to distribute.
-- **Logs stay local.** Reviewers see pass/fail per check; full output lives in `.git/local-ci/logs/`. A Commit Status only carries 140 characters.
+- **Logs stay local.** Reviewers see pass/fail per check; full output lives in `.git/lapdog/logs/`. A Commit Status only carries 140 characters.
 - **Never force-pushes.** A rejected push is the Author's to resolve; nothing runs, nothing is posted.
-- **Idempotent.** A Check is skipped only when its latest `local-ci/<check>` status on the exact SHA is `success`; a pass that a later run replaced with a failure doesn't count, other tools' statuses are ignored, and `--force` re-runs everything.
+- **Idempotent.** A Check is skipped only when its latest `lapdog/<check>` status on the exact SHA is `success`; a pass that a later run replaced with a failure doesn't count, other tools' statuses are ignored, and `--force` re-runs everything.
 - **Dependency-aware.** `depends_on` orders Checks; a failed dependency blocks its dependents (`blocked  depends on <names>`), and a Check that must run reruns its dependencies even if they already passed.
-- **One Run at a time.** A `flock` (default `~/.cache/local-ci.lock`; `$LOCAL_CI_LOCK`/`--lock` move it, `--no-lock` skips) makes concurrent Runs — two worktrees of the same repo, say — wait their turn; it releases on crash or SIGKILL.
+- **One Run at a time.** A `flock` (default `~/.cache/lapdog.lock`; `$LAPDOG_LOCK`/`--lock` move it, `--no-lock` skips) makes concurrent Runs — two worktrees of the same repo, say — wait their turn; it releases on crash or SIGKILL.
 - **Interruptible.** SIGINT/SIGTERM/SIGHUP kills the running Checks, posts `error`/`interrupted` for the unfinished ones, and exits 130; results already posting stand.
 - **Trust, not enforcement.** Any Author with write access can post any status — this is a team-trust tool, which is why `main` stays on cloud CI.
 
@@ -123,12 +127,12 @@ Full behavior — every option, the error table, exit codes — is specified in 
 
 ## Compare Storybook screenshots
 
-`local-ci screens` compares screenshots across committed Git revisions. Install Chromium once,
+`lapdog screens` compares screenshots across committed Git revisions. Install Chromium once,
 then write a local Markdown report with before, after, and diff images.
 
 ```sh
-pnpm exec local-ci screens --install-browser
-pnpm exec local-ci screens --dry-run --out ./visual-diff-report
+pnpm exec lapdog screens --install-browser
+pnpm exec lapdog screens --dry-run --out ./visual-diff-report
 ```
 
 Use `--with-deps` during browser installation if Linux system libraries are
@@ -140,7 +144,7 @@ produce a static Storybook with `index.json` and `iframe.html`.
 For a pnpm workspace with Storybook under `apps/web`:
 
 ```sh
-pnpm exec local-ci screens --dry-run --out ./visual-diff-report \
+pnpm exec lapdog screens --dry-run --out ./visual-diff-report \
   --storybook-config apps/web/.storybook \
   --storybook-output apps/web/dist/storybook \
   --install-command 'pnpm install --frozen-lockfile' \
@@ -150,7 +154,7 @@ pnpm exec local-ci screens --dry-run --out ./visual-diff-report \
 To publish, push your branch, open a pull request, and rerun without
 `--dry-run`. The command pushes images to the `visual-diffs` branch and
 creates or updates a PR comment. Pass `--pr <number>` to choose the pull
-request explicitly. Run `local-ci screens --help` for all options.
+request explicitly. Run `lapdog screens --help` for all options.
 
 ## Architecture
 
@@ -158,7 +162,7 @@ request explicitly. Run `local-ci screens --help` for all options.
 src/
   index.ts    the Run: preflight, push, execute Checks, post, report
   cli.ts      argument parsing, --help/--version, exit code 2
-  config.ts   local-ci.yml loading and validation
+  config.ts   lapdog.yml loading and validation
   git.ts      git queries, the never-force push
   github.ts   Commit Status reads and writes through gh
   checks.ts   one Check's execution: spawn, capture, timeout, kill

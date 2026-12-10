@@ -6,9 +6,9 @@ import { LOCK_ENV, resolveLockPath } from "../src/lock.js";
 describe("resolveLockPath", () => {
 	const home = homedir();
 
-	test("defaults to ~/.cache/local-ci.lock", () => {
+	test("defaults to ~/.cache/lapdog.lock", () => {
 		expect(resolveLockPath(undefined, {}, home)).toBe(
-			join(home, ".cache", "local-ci.lock"),
+			join(home, ".cache", "lapdog.lock"),
 		);
 	});
 
@@ -23,7 +23,7 @@ describe("resolveLockPath", () => {
 
 	test("an empty env value falls back to the default", () => {
 		expect(resolveLockPath(undefined, { [LOCK_ENV]: "" }, home)).toBe(
-			join(home, ".cache", "local-ci.lock"),
+			join(home, ".cache", "lapdog.lock"),
 		);
 	});
 

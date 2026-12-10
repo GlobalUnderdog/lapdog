@@ -1,6 +1,6 @@
 import type { Check } from "./config.js";
 
-// The Run's job limit: --jobs wins, then local-ci.yml's jobs, else every
+// The Run's job limit: --jobs wins, then lapdog.yml's jobs, else every
 // ready Check runs at once.
 export function resolveJobs(cliJobs?: number, configJobs?: number): number {
 	return cliJobs ?? configJobs ?? Number.POSITIVE_INFINITY;

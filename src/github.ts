@@ -25,11 +25,11 @@ function isCommitStatus(value: unknown): value is CommitStatus {
 			value.state === "failure" ||
 			value.state === "error") &&
 		typeof value.context === "string" &&
-		value.context.startsWith("local-ci/")
+		value.context.startsWith("lapdog/")
 	);
 }
 
-// Latest local-ci/* state per context; first entry wins, since GitHub lists
+// Latest lapdog/* state per context; first entry wins, since GitHub lists
 // newest first. The top-level combined state is ignored.
 export async function statuses(
 	sha: string,
@@ -64,7 +64,7 @@ export async function statuses(
 export function postPending(check: Check, sha: string): Promise<boolean> {
 	return postStatus(
 		{
-			context: `local-ci/${check.name}`,
+			context: `lapdog/${check.name}`,
 			state: "pending",
 			description: "running…",
 		},
@@ -98,7 +98,7 @@ export async function postStatus(
 	} catch {
 		if (state !== "error") {
 			console.error(
-				`error: failed to post Commit Status ${context} to GitHub; run gh auth login, then local-ci`,
+				`error: failed to post Commit Status ${context} to GitHub; run gh auth login, then lapdog`,
 			);
 		}
 		return false;

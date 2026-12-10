@@ -2,15 +2,15 @@
 
 ## Locking
 
-1. Unless `--no-lock` is set, the Runner takes the lock file — `--lock <path>`, else `$LOCAL_CI_LOCK`, else `~/.cache/local-ci.lock` — before the Clean Tree check and holds it until the Run exits. A second Run waits its turn and says so on stderr.
+1. Unless `--no-lock` is set, the Runner takes the lock file — `--lock <path>`, else `$LAPDOG_LOCK`, else `~/.cache/lapdog.lock` — before the Clean Tree check and holds it until the Run exits. A second Run waits its turn and says so on stderr.
 2. Without `flock` on PATH the Run proceeds unlocked. `--lock` and `--no-lock` together exit 2 before anything runs.
 
 ## Planning
 
-The Runner applies these rules in order and keeps Checks in `local-ci.yml` list order.
+The Runner applies these rules in order and keeps Checks in `lapdog.yml` list order.
 
 1. Select all Checks by default. With `--only`, select the named Checks and their transitive dependencies.
-2. Skip a Check that already has a successful `local-ci/<check>` Commit Status on this SHA. `--force` bypasses this rule.
+2. Skip a Check that already has a successful `lapdog/<check>` Commit Status on this SHA. `--force` bypasses this rule.
 3. For each remaining Check with `run_if_changed`, skip it if the diff contains no matching path. For each path, the last matching glob wins. A leading `!` excludes the path. When the diff is unavailable, the Check remains eligible.
 4. Restore every transitive dependency of a Check that will run. Dependencies override both skip rules because the current worktree may need their output.
 5. Send only the remaining Checks to the scheduler. A path-skipped Check stays skipped even if a dependency subsequently fails.

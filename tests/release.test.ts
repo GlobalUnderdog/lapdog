@@ -30,9 +30,9 @@ const releaseEnv = (path?: string): NodeJS.ProcessEnv => {
 };
 
 async function releaseRepo() {
-	const root = await mkdtemp(join(tmpdir(), "local-ci-release-"));
+	const root = await mkdtemp(join(tmpdir(), "lapdog-release-"));
 	const remote = join(
-		await mkdtemp(join(tmpdir(), "local-ci-release-remote-")),
+		await mkdtemp(join(tmpdir(), "lapdog-release-remote-")),
 		"origin.git",
 	);
 	execFileSync("git", ["init", "-q", "--bare", remote]);
@@ -46,7 +46,7 @@ async function releaseRepo() {
 		"tsconfig.test.json",
 		".gitignore",
 		"biome.json",
-		"local-ci.yml",
+		"lapdog.yml",
 	]) {
 		execFileSync("cp", [join(process.cwd(), file), root]);
 	}
@@ -153,7 +153,7 @@ describe("release flow", () => {
 		).toEqual([previousRelease, newSourceHead]);
 
 		const bumpedCheckout = await mkdtemp(
-			join(tmpdir(), "local-ci-release-checkout-"),
+			join(tmpdir(), "lapdog-release-checkout-"),
 		);
 		execFileSync("git", [
 			"clone",
@@ -168,15 +168,13 @@ describe("release flow", () => {
 		});
 		const bumpedInstalled = spawnSync(
 			process.execPath,
-			["bin/local-ci.js", "--version"],
+			["bin/lapdog.js", "--version"],
 			{ cwd: bumpedCheckout, encoding: "utf8" },
 		);
 		expect(bumpedInstalled.status).toBe(0);
 		expect(bumpedInstalled.stdout).toBe(`${NEXT_VERSION}\n`);
 
-		const checkout = await mkdtemp(
-			join(tmpdir(), "local-ci-release-checkout-"),
-		);
+		const checkout = await mkdtemp(join(tmpdir(), "lapdog-release-checkout-"));
 		execFileSync("git", [
 			"clone",
 			"-q",
@@ -190,14 +188,14 @@ describe("release flow", () => {
 		});
 		const installed = spawnSync(
 			process.execPath,
-			["bin/local-ci.js", "--version"],
+			["bin/lapdog.js", "--version"],
 			{ cwd: checkout, encoding: "utf8" },
 		);
 		if (installed.status !== 0)
 			throw new Error(`tag install failed: ${installed.stderr}`);
 		expect(installed.status).toBe(0);
 		expect(installed.stdout).toBe(`${CURRENT_VERSION}\n`);
-		const archive = await mkdtemp(join(tmpdir(), "local-ci-release-archive-"));
+		const archive = await mkdtemp(join(tmpdir(), "lapdog-release-archive-"));
 		execFileSync(
 			"sh",
 			["-c", `git archive ${release} | tar -x -C ${archive}`],
@@ -208,7 +206,7 @@ describe("release flow", () => {
 		});
 		const archived = spawnSync(
 			process.execPath,
-			["bin/local-ci.js", "--version"],
+			["bin/lapdog.js", "--version"],
 			{ cwd: archive, encoding: "utf8" },
 		);
 		expect(archived.status).toBe(0);
@@ -319,7 +317,7 @@ describe("release flow", () => {
 			repo.root,
 		).split(/\s/)[0];
 		expect(git(["show", "-s", "--format=%an <%ae>", release], repo.root)).toBe(
-			"release.mts <release@local-ci>",
+			"release.mts <release@lapdog>",
 		);
 	});
 
@@ -327,7 +325,7 @@ describe("release flow", () => {
 		timeout: 30000,
 	}, async () => {
 		const repo = await releaseRepo();
-		const shim = await mkdtemp(join(tmpdir(), "local-ci-git-shim-"));
+		const shim = await mkdtemp(join(tmpdir(), "lapdog-git-shim-"));
 		const realGit = execFileSync("which", ["git"], {
 			encoding: "utf8",
 		}).trim();
@@ -394,7 +392,7 @@ describe("release flow", () => {
 		timeout: 30000,
 	}, async () => {
 		const repo = await releaseRepo();
-		const shim = await mkdtemp(join(tmpdir(), "local-ci-gh-shim-"));
+		const shim = await mkdtemp(join(tmpdir(), "lapdog-gh-shim-"));
 		const calls = join(shim, "calls");
 		await writeFile(
 			join(shim, "gh"),
@@ -495,7 +493,7 @@ exit 2
 		};
 		expect(packed.scripts?.build).toBeUndefined();
 		expect(packed.scripts?.test).toBe("vitest run");
-		const installDir = await mkdtemp(join(tmpdir(), "local-ci-pack-install-"));
+		const installDir = await mkdtemp(join(tmpdir(), "lapdog-pack-install-"));
 		execFileSync(
 			"npm",
 			[
@@ -513,7 +511,7 @@ exit 2
 			},
 		);
 		const installed = spawnSync(
-			join(installDir, "node_modules/.bin/local-ci"),
+			join(installDir, "node_modules/.bin/lapdog"),
 			["--version"],
 			{ encoding: "utf8" },
 		);

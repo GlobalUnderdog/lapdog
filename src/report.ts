@@ -36,7 +36,7 @@ export function printFailurePreviews(results: Result[], sha: string): void {
 			console.log(`\n${result.check.name} output:\n${log}`);
 		}
 		console.log(
-			`full log: .git/local-ci/logs/${sha.slice(0, 7)}/${result.check.name}.log`,
+			`full log: .git/lapdog/logs/${sha.slice(0, 7)}/${result.check.name}.log`,
 		);
 	}
 }
