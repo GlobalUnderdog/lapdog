@@ -33,7 +33,13 @@ export const CreateRunInputSchema = z.object({
 	repo: RepoSchema,
 	sha: ShaSchema,
 	branch: z.string().min(1),
-	checks: z.array(CreateRunCheckSchema).min(1),
+	checks: z
+		.array(CreateRunCheckSchema)
+		.min(1)
+		.refine(
+			(checks) => new Set(checks.map((c) => c.name)).size === checks.length,
+			{ error: "Check names must be unique within a Run" },
+		),
 });
 
 export const CreateRunOutputSchema = z.object({
