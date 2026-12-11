@@ -82,7 +82,14 @@ async function makeRepo(
 		lock: join(fakeBin, "run.lock"),
 	};
 }
-function runCli(repo: Repo, args: string[] = [], env: NodeJS.ProcessEnv = {}) {
+function runChecks(
+	repo: Repo,
+	args: string[] = [],
+	env: NodeJS.ProcessEnv = {},
+) {
+	return runCli(repo, ["checks", ...args], env);
+}
+function runCli(repo: Repo, args: string[], env: NodeJS.ProcessEnv = {}) {
 	const path = `${repo.fakeBin}:${process.env.PATH}`;
 	return spawnSync(process.execPath, [BIN, ...args], {
 		cwd: repo.dir,
@@ -178,12 +185,12 @@ async function waitUntil(check: () => Promise<boolean>, ms = 10000) {
 }
 const readIfPresent = (path: string) => readFile(path, "utf8").catch(() => "");
 // Spawns the Runner asynchronously so a test can signal it mid-Run.
-function spawnCli(
+function spawnChecks(
 	repo: Repo,
 	args: string[] = [],
 	env: NodeJS.ProcessEnv = {},
 ) {
-	const child = spawn(process.execPath, [BIN, ...args], {
+	const child = spawn(process.execPath, [BIN, "checks", ...args], {
 		cwd: repo.dir,
 		env: {
 			...process.env,
@@ -237,6 +244,19 @@ describe("lapdog CLI contract", () => {
 		expect(shortHelp.stdout).toContain("screens");
 	});
 
+	test("requires the checks subcommand", async () => {
+		const repo = await makeRepo();
+		for (const [args, message] of [
+			[[], "Usage: lapdog <command> [options]"],
+			[["--only", "unit"], "error: unknown option '--only'"],
+		] as const) {
+			const result = runCli(repo, [...args]);
+			expect(result.status, allOutput(result)).toBe(2);
+			expect(result.stdout).toBe("");
+			expect(result.stderr).toContain(message);
+		}
+	});
+
 	test("runs checks through the explicit checks command", async () => {
 		const repo = await makeRepo();
 		const result = runCli(repo, ["checks", "--only", "unit"]);
@@ -284,7 +304,7 @@ describe("lapdog CLI contract", () => {
 				"error: use --no-lock or --lock, not both",
 			],
 		] as const) {
-			const result = spawnSync(process.execPath, [BIN, ...args], {
+			const result = spawnSync(process.execPath, [BIN, "checks", ...args], {
 				encoding: "utf8",
 			});
 			expect(result.status).toBe(2);
@@ -300,19 +320,19 @@ describe("lapdog CLI contract", () => {
 		git(["commit", "-qm", "add login"], dirty.dir);
 		await writeFile(join(dirty.dir, "src/login.ts"), "dirty");
 		await writeFile(join(dirty.dir, "notes.txt"), "dirty");
-		let result = runCli(dirty);
+		let result = runChecks(dirty);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then lapdog",
+			"error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then lapdog checks",
 		);
 		const main = await makeRepo(
 			"checks:\n  - name: unit\n    command: echo ok\n",
 			"main",
 		);
-		result = runCli(main);
+		result = runChecks(main);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: on default branch main; run git switch -c <branch>, then lapdog",
+			"error: on default branch main; run git switch -c <branch>, then lapdog checks",
 		);
 	});
 
@@ -320,7 +340,7 @@ describe("lapdog CLI contract", () => {
 		const repo = await makeRepo(
 			'checks:\n  - name: "../../victim"\n    command: echo bad\n',
 		);
-		const result = runCli(repo);
+		const result = runChecks(repo);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
 			'error: lapdog.yml is invalid\nchecks[0].name: "../../victim" is not a valid Check name; use letters, numbers, ., _, or -, and never ".."',
@@ -330,13 +350,13 @@ describe("lapdog CLI contract", () => {
 
 	test("reports missing token and invalid configuration exactly", async () => {
 		const noToken = await makeRepo();
-		let result = runCli(noToken, [], { GH_NO_TOKEN: "1" });
+		let result = runChecks(noToken, [], { GH_NO_TOKEN: "1" });
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			"error: no GitHub token; run gh auth login, then lapdog",
+			"error: no GitHub token; run gh auth login, then lapdog checks",
 		);
 		const invalid = await makeRepo("checks:\n  - name: unit\n    timeout: 2\n");
-		result = runCli(invalid);
+		result = runChecks(invalid);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
 			"error: lapdog.yml is invalid\nchecks[0].command: has no command; add one, e.g. command: pnpm test",
@@ -364,12 +384,12 @@ describe("lapdog CLI contract", () => {
 		await writeFile(join(rejected.dir, "local.txt"), "local");
 		git(["add", "."], rejected.dir);
 		git(["commit", "-qm", "local"], rejected.dir);
-		let result = runCli(rejected);
+		let result = runChecks(rejected);
 		if (result.status !== 1)
 			throw new Error(`rejection failed: ${result.stderr} ${result.stdout}`);
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain(
-			"error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then lapdog",
+			"error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then lapdog checks",
 		);
 		const credentials = await makeRepo();
 		const shim = join(credentials.fakeBin, "git");
@@ -381,20 +401,20 @@ exec ${REAL_GIT} "$@"
 `,
 		);
 		await chmod(shim, 0o755);
-		result = runCli(credentials, []);
+		result = runChecks(credentials, []);
 		// The repository's git executable is used through PATH; use a remote that forces the shim path.
 		expect(result.status).toBe(1);
 		expect(allOutput(result)).toContain(
-			"error: push to origin needs credentials; run gh auth setup-git, then lapdog",
+			"error: push to origin needs credentials; run gh auth setup-git, then lapdog checks",
 		);
 	});
 
 	test("--no-push uses the GitHub commit API and reports missing commits", async () => {
 		const repo = await makeRepo();
-		const result = runCli(repo, ["--no-push"], { GH_COMMIT_MISSING: "1" });
+		const result = runChecks(repo, ["--no-push"], { GH_COMMIT_MISSING: "1" });
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
-			`error: ${repo.sha.slice(0, 7)} is not on GitHub; run lapdog without --no-push`,
+			`error: ${repo.sha.slice(0, 7)} is not on GitHub; run lapdog checks without --no-push`,
 		);
 	});
 
@@ -410,7 +430,7 @@ exec ${REAL_GIT} "$@"
 		`);
 		const parallel = await makeRepo(config);
 		let started = Date.now();
-		let result = runCli(parallel);
+		let result = runChecks(parallel);
 		const parallelElapsed = Date.now() - started;
 		expect(result.status).toBe(0);
 		expect(result.stdout.indexOf("slow")).toBeLessThan(
@@ -423,7 +443,7 @@ exec ${REAL_GIT} "$@"
 		// Parallel must beat serial by a wide margin; absolute bound is loose
 		// because loaded machines add ~1s of spawn overhead.
 		expect(parallelElapsed).toBeLessThan(3000);
-		const upToDate = runCli(parallel, [], {
+		const upToDate = runChecks(parallel, [], {
 			GH_STATUSES:
 				'[{"state":"success","context":"lapdog/slow"},{"state":"success","context":"lapdog/fast"}]',
 		});
@@ -433,7 +453,7 @@ exec ${REAL_GIT} "$@"
 		);
 		const serial = await makeRepo(config);
 		started = Date.now();
-		result = runCli(serial, ["-j", "1"]);
+		result = runChecks(serial, ["-j", "1"]);
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeGreaterThanOrEqual(1800);
 	});
@@ -454,12 +474,12 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-jobs-")),
 			"trace.log",
 		);
-		let result = runCli(repo, [], { TRACE: trace });
+		let result = runChecks(repo, [], { TRACE: trace });
 		expect(result.status).toBe(0);
 		// jobs: 1: each Check finishes before the next starts.
 		let lines = (await readFile(trace, "utf8")).split("\n").filter(Boolean);
 		expect(lines).toEqual(["slow-start", "slow-end", "fast-start", "fast-end"]);
-		result = runCli(repo, ["--jobs", "2", "--force"], { TRACE: trace });
+		result = runChecks(repo, ["--jobs", "2", "--force"], { TRACE: trace });
 		expect(result.status).toBe(0);
 		// --jobs 2 overrides the config: fast starts before slow ends.
 		lines = (await readFile(trace, "utf8"))
@@ -473,7 +493,7 @@ exec ${REAL_GIT} "$@"
 		const zero = await makeRepo(
 			"jobs: 0\nchecks:\n  - name: unit\n    command: echo ok\n",
 		);
-		let result = runCli(zero);
+		let result = runChecks(zero);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
 			"error: lapdog.yml is invalid\njobs: jobs must be a positive whole number of Checks at once, e.g. jobs: 3",
@@ -481,7 +501,7 @@ exec ${REAL_GIT} "$@"
 		const fractional = await makeRepo(
 			"jobs: 2.5\nchecks:\n  - name: unit\n    command: echo ok\n",
 		);
-		result = runCli(fractional);
+		result = runChecks(fractional);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
 			"error: lapdog.yml is invalid\njobs: jobs must be a positive whole number of Checks at once, e.g. jobs: 3",
@@ -489,7 +509,7 @@ exec ${REAL_GIT} "$@"
 		const typo = await makeRepo(
 			"jobss: 1\nchecks:\n  - name: unit\n    command: echo ok\n",
 		);
-		result = runCli(typo);
+		result = runChecks(typo);
 		expect(result.status).toBe(1);
 		expect(result.stderr.trim()).toBe(
 			'error: lapdog.yml is invalid\nunknown field "jobss"; remove it, or use timeout, jobs, or checks',
@@ -509,8 +529,8 @@ exec ${REAL_GIT} "$@"
 		// A holder that is not one of the two Runs, so both Runs see a held
 		// lock and print the waiting line; it releases on its own.
 		spawn("sh", ["-c", `flock "${lock}" sleep 1`], { stdio: "ignore" });
-		const a = spawnCli(first, [], { LAPDOG_LOCK: lock, TRACE: trace });
-		const b = spawnCli(second, [], { LAPDOG_LOCK: lock, TRACE: trace });
+		const a = spawnChecks(first, [], { LAPDOG_LOCK: lock, TRACE: trace });
+		const b = spawnChecks(second, [], { LAPDOG_LOCK: lock, TRACE: trace });
 		const [codeA, codeB] = await Promise.all([a.exited, b.exited]);
 		expect(codeA).toBe(0);
 		expect(codeB).toBe(0);
@@ -537,18 +557,18 @@ exec ${REAL_GIT} "$@"
 		});
 		await sleep(300);
 		let started = Date.now();
-		let result = runCli(repo, ["--lock", other]);
+		let result = runChecks(repo, ["--lock", other]);
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeLessThan(6000);
 		expect(result.stderr).not.toContain("Another lapdog Run holds");
 		started = Date.now();
-		result = runCli(repo, ["--no-lock"]);
+		result = runChecks(repo, ["--no-lock"]);
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeLessThan(6000);
 		expect(result.stderr).not.toContain("Another lapdog Run holds");
 		// Without either flag the Run waits out the hold.
 		started = Date.now();
-		result = runCli(repo, [], { LAPDOG_LOCK: held });
+		result = runChecks(repo, [], { LAPDOG_LOCK: held });
 		expect(result.status).toBe(0);
 		expect(Date.now() - started).toBeGreaterThanOrEqual(1000);
 		expect(result.stderr).toContain("Another lapdog Run holds");
@@ -557,7 +577,7 @@ exec ${REAL_GIT} "$@"
 
 	test("runs unlocked when no flock is on PATH", async () => {
 		const repo = await makeRepo();
-		const result = runCli(repo, [], { PATH: repo.fakeBin });
+		const result = runChecks(repo, [], { PATH: repo.fakeBin });
 		expect(result.status).toBe(1);
 		expect(result.stderr).not.toContain("Another lapdog Run holds");
 		expect(result.stderr).toContain("spawn git ENOENT");
@@ -571,7 +591,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-post-")),
 			"posts.log",
 		);
-		const result = runCli(repo, [], { GH_POST_LOG: postLog });
+		const result = runChecks(repo, [], { GH_POST_LOG: postLog });
 		expect(result.status).toBe(1);
 		expect(result.stdout.split("\n")).toContain("pass     passed   1s");
 		expect(result.stdout.split("\n")).toContain("fail     failed   1s  exit 3");
@@ -594,7 +614,7 @@ exec ${REAL_GIT} "$@"
 		const long = await makeRepo(
 			"checks:\n  - name: unit\n    command: >-\n      node -e \"process.stdout.write('x'.repeat(1596)+'TAIL'); process.exit(1)\"\n",
 		);
-		const longResult = runCli(long);
+		const longResult = runChecks(long);
 		expect(longResult.status).toBe(1);
 		expect(longResult.stdout).toContain(
 			"unit output (last 1,500 of 1600 chars):",
@@ -607,7 +627,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			'checks:\n  - name: unit\n    command: "echo ran"\n  - name: other\n    command: "echo other"\n',
 		);
-		let result = runCli(repo, [], {
+		let result = runChecks(repo, [], {
 			GH_STATUSES: '[{"state":"success","context":"lapdog/unit"}]',
 		});
 		expect(result.status).toBe(0);
@@ -615,7 +635,7 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).toContain(
 			`posted 1 Commit Status to ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
-		result = runCli(repo, [], {
+		result = runChecks(repo, [], {
 			GH_STATUSES:
 				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 		});
@@ -625,7 +645,7 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).toContain(
 			`0 Checks run; all 2 already passed on ${repo.sha.slice(0, 7)}`,
 		);
-		result = runCli(repo, ["--force"], {
+		result = runChecks(repo, ["--force"], {
 			GH_STATUSES:
 				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 		});
@@ -640,7 +660,7 @@ exec ${REAL_GIT} "$@"
 		const logs = await mkdtemp(join(tmpdir(), "lapdog-mc03-"));
 		const apiLog = join(logs, "api.log");
 		const postLog = join(logs, "posts.log");
-		const result = runCli(repo, [], {
+		const result = runChecks(repo, [], {
 			GH_STATUSES: '[{"state":"failure","context":"lapdog/unit"}]',
 			GH_API_LOG: apiLog,
 			GH_POST_LOG: postLog,
@@ -668,7 +688,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-mc04-")),
 			"api.log",
 		);
-		const result = runCli(repo, [], {
+		const result = runChecks(repo, [], {
 			GH_COMBINED_STATE: "success",
 			GH_STATUSES:
 				'[{"state":"success","context":"ci/github-actions"},{"state":"success","context":"continuous-integration/travis"},{"state":"pending","context":"lapdog/unit"}]',
@@ -695,7 +715,7 @@ exec ${REAL_GIT} "$@"
 `);
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-task4-"));
 		const postLog = join(dir, "posts.log");
-		const result = runCli(repo, [], {
+		const result = runChecks(repo, [], {
 			GH_STATUSES:
 				'[{"state":"pending","context":"lapdog/a","description":"running…"},{"state":"success","context":"lapdog/a","description":"passed"},{"state":"error","context":"lapdog/b","description":"interrupted"},{"state":"failure","context":"lapdog/c","description":"failed"},{"state":"success","context":"lapdog/d","description":"passed"}]',
 			GH_POST_LOG: postLog,
@@ -728,7 +748,7 @@ exec ${REAL_GIT} "$@"
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-mc06-"));
 		const trace = join(dir, "trace.log");
 		const postLog = join(dir, "posts.log");
-		const result = runCli(repo, ["--only", "two"], {
+		const result = runChecks(repo, ["--only", "two"], {
 			TRACE: trace,
 			GH_POST_LOG: postLog,
 		});
@@ -758,7 +778,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-mc07-")),
 			"posts.log",
 		);
-		const result = runCli(repo, ["--only", "verfy"], {
+		const result = runChecks(repo, ["--only", "verfy"], {
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(2);
@@ -777,7 +797,7 @@ exec ${REAL_GIT} "$@"
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-mc08-"));
 		const trace = join(dir, "trace.log");
 		const postLog = join(dir, "posts.log");
-		const result = runCli(repo, ["--only", "unit", "--force"], {
+		const result = runChecks(repo, ["--only", "unit", "--force"], {
 			GH_STATUSES:
 				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 			TRACE: trace,
@@ -803,7 +823,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-mc09-")),
 			"posts.log",
 		);
-		const result = runCli(repo, ["--only", "unit,other"], {
+		const result = runChecks(repo, ["--only", "unit,other"], {
 			GH_STATUSES:
 				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 			GH_POST_LOG: postLog,
@@ -817,7 +837,7 @@ exec ${REAL_GIT} "$@"
 
 	test("MC-10: a positional argument is still an error", async () => {
 		const repo = await makeRepo();
-		const result = runCli(repo, ["unit"]);
+		const result = runChecks(repo, ["unit"]);
 		expect(result.status).toBe(2);
 		expect(result.stderr.trim()).toBe(
 			"error: too many arguments for 'checks'. Expected 0 arguments but got 1: unit.",
@@ -828,7 +848,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			"checks:\n  - name: pass\n    command: echo ok\n  - name: fail\n    command: exit 3\n  - name: other\n    command: echo other\n",
 		);
-		const result = runCli(repo, ["--only", "fail,pass"], {
+		const result = runChecks(repo, ["--only", "fail,pass"], {
 			GH_STATUSES: '[{"state":"success","context":"lapdog/pass"}]',
 		});
 		expect(result.status).toBe(1);
@@ -935,7 +955,7 @@ exec ${REAL_GIT} "$@"
 			},
 			{
 				label: "the equals form selects the named Check",
-				args: ["checks", "--only=unit"],
+				args: ["--only=unit"],
 				assert: ({ result, label, posts }) => {
 					expect(result.status, label).toBe(0);
 					expect(result.stdout, label).toContain("unit  passed");
@@ -950,7 +970,7 @@ exec ${REAL_GIT} "$@"
 			const dir = await mkdtemp(join(tmpdir(), "lapdog-only-edge-"));
 			const trace = join(dir, "trace.log");
 			const postLog = join(dir, "posts.log");
-			const result = runCli(repo, args, {
+			const result = runChecks(repo, args, {
 				TRACE: trace,
 				GH_POST_LOG: postLog,
 				...env,
@@ -971,7 +991,7 @@ exec ${REAL_GIT} "$@"
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-only-order-"));
 		const pushLog = join(dir, "push.log");
 		const postLog = join(dir, "posts.log");
-		const result = runCli(repo, ["--only", "verfy"], {
+		const result = runChecks(repo, ["--only", "verfy"], {
 			NO_PUSH_LOG: pushLog,
 			GH_POST_LOG: postLog,
 		});
@@ -996,7 +1016,7 @@ exec ${REAL_GIT} "$@"
 		);
 		// One interleaved log: git push, every Commit Status post, and each
 		// Check's first output, so ordering is provable.
-		const result = runCli(repo, [], {
+		const result = runChecks(repo, [], {
 			TRACE: trace,
 			GH_POST_LOG: trace,
 			GH_STATUSES: '[{"state":"success","context":"lapdog/done"}]',
@@ -1044,7 +1064,7 @@ exec ${REAL_GIT} "$@"
 			join(repo.dir, ".git", "lapdog/logs", repo.sha.slice(0, 7), "slow.log"),
 			{ recursive: true },
 		);
-		const result = runCli(repo, [], { GH_POST_LOG: postLog });
+		const result = runChecks(repo, [], { GH_POST_LOG: postLog });
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain("EISDIR");
 		const posts = await readFile(postLog, "utf8");
@@ -1078,7 +1098,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-mc02-")),
 			"posts.log",
 		);
-		const runner = spawnCli(repo, ["-j", "2"], {
+		const runner = spawnChecks(repo, ["-j", "2"], {
 			READY: ready,
 			GH_POST_LOG: postLog,
 		});
@@ -1159,7 +1179,10 @@ exec ${REAL_GIT} "$@"
 		const ready = join(dir, "ready");
 		await mkdir(ready);
 		const postLog = join(dir, "posts.log");
-		const runner = spawnCli(repo, [], { READY: ready, GH_POST_LOG: postLog });
+		const runner = spawnChecks(repo, [], {
+			READY: ready,
+			GH_POST_LOG: postLog,
+		});
 		try {
 			await waitUntil(async () => existsSync(join(ready, "slow.pid")));
 			runner.child.kill("SIGHUP");
@@ -1191,7 +1214,7 @@ exec ${REAL_GIT} "$@"
 			"posts.log",
 		);
 		// Wait until both result requests are in flight and no Check is running.
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			GH_POST_LOG: postLog,
 			GH_POST_DELAY: "2",
 		});
@@ -1221,7 +1244,7 @@ exec ${REAL_GIT} "$@"
 		// Pending posts take 3s and every other post is fast, so without
 		// serializing the shutdown the interruption would land before the
 		// in-flight pending and be overwritten by it.
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			GH_POST_LOG: postLog,
 			GH_APPLY_LOG: applyLog,
 			GH_PENDING_DELAY: "3",
@@ -1268,7 +1291,7 @@ exec ${REAL_GIT} "$@"
 		const trace = join(dir, "trace.log");
 		const postLog = join(dir, "posts.log");
 		const applyLog = join(dir, "applies.log");
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			READY: ready,
 			TRACE: trace,
 			GH_POST_LOG: postLog,
@@ -1326,7 +1349,7 @@ exec ${REAL_GIT} "$@"
 		const postLog = join(dir, "posts.log");
 		const applyLog = join(dir, "applies.log");
 		const delayPids = join(dir, "delayed-pids");
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			READY: ready,
 			GH_POST_LOG: postLog,
 			GH_APPLY_LOG: applyLog,
@@ -1385,7 +1408,7 @@ exec ${REAL_GIT} "$@"
 		const pushPidFile = join(dir, "push.pid");
 		const postLog = join(dir, "posts.log");
 		const applyLog = join(dir, "applies.log");
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			GH_POST_LOG: postLog,
 			GH_APPLY_LOG: applyLog,
 			SLOW_PUSH_PID: pushPidFile,
@@ -1428,7 +1451,7 @@ exec ${REAL_GIT} "$@"
 		const postLog = join(dir, "posts.log");
 		// Every error post blocks for 30s, far past the shutdown budget: with a
 		// per-post bound the Run would spend 3× the budget before exiting.
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			READY: ready,
 			GH_POST_LOG: postLog,
 			GH_ERROR_DELAY: "30",
@@ -1476,7 +1499,7 @@ exec ${REAL_GIT} "$@"
 		await installGitShim(repo, "block-git");
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const pidFile = join(dir, "blocked.pid");
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			BLOCK_GIT_ARGS: "remote.origin.url",
 			BLOCKED_GIT_PID: pidFile,
 		});
@@ -1509,7 +1532,7 @@ exec ${REAL_GIT} "$@"
 		await installGitShim(repo, "block-git");
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const pidFile = join(dir, "blocked.pid");
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			BLOCK_GIT_ARGS: "--porcelain",
 			BLOCKED_GIT_PID: pidFile,
 		});
@@ -1543,7 +1566,7 @@ exec ${REAL_GIT} "$@"
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-sig-"));
 		const pidFile = join(dir, "blocked.pid");
 		const heldPidFile = join(dir, "held.pid");
-		const runner = spawnCli(repo, [], {
+		const runner = spawnChecks(repo, [], {
 			BLOCK_GIT_ARGS: "--porcelain",
 			BLOCKED_GIT_PID: pidFile,
 			BLOCK_GIT_HOLD: "1",
@@ -1585,7 +1608,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-sig-")),
 			"swap.log",
 		);
-		const result = runCli(repo, [], { LAPDOG_SWAP_LOG: swapLog });
+		const result = runChecks(repo, [], { LAPDOG_SWAP_LOG: swapLog });
 		expect(result.status).toBe(0);
 		const swap = (await readFile(swapLog, "utf8")).trim().split("\n");
 		expect(swap.indexOf("stateful-installed")).toBeGreaterThanOrEqual(0);
@@ -1603,7 +1626,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-sig-")),
 			"slug.log",
 		);
-		const result = runCli(repo, [], { SLUG_LOG: slugLog });
+		const result = runChecks(repo, [], { SLUG_LOG: slugLog });
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("posted 2 Commit Statuses");
 		// One lookup serves the statuses read and all pending/result posts.
@@ -1619,11 +1642,11 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-sig-")),
 			"slug.log",
 		);
-		const result = runCli(repo, [], { SLUG_LOG: slugLog, SLUG_FAIL: "1" });
+		const result = runChecks(repo, [], { SLUG_LOG: slugLog, SLUG_FAIL: "1" });
 		expect(result.status).toBe(1);
 		// Today's failure shape: the posting error names the context and the fix.
 		expect(result.stderr).toContain(
-			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog",
+			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog checks",
 		);
 		// The failed lookup is cached like a successful one: one invocation
 		// across the statuses read and every post.
@@ -1640,7 +1663,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-no-push-")),
 			"push.log",
 		);
-		const result = runCli(repo, ["--no-push"], { NO_PUSH_LOG: pushLog });
+		const result = runChecks(repo, ["--no-push"], { NO_PUSH_LOG: pushLog });
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("posted 1 Commit Status to");
 		expect(existsSync(pushLog)).toBe(false);
@@ -1654,7 +1677,10 @@ exec ${REAL_GIT} "$@"
 			"git.log",
 		);
 		const ghLog = join(await mkdtemp(join(tmpdir(), "lapdog-env-")), "gh.log");
-		const result = runCli(repo, [], { GIT_ENV_LOG: gitLog, GH_ENV_LOG: ghLog });
+		const result = runChecks(repo, [], {
+			GIT_ENV_LOG: gitLog,
+			GH_ENV_LOG: ghLog,
+		});
 		expect(result.status).toBe(0);
 		expect(
 			(await readFile(gitLog, "utf8"))
@@ -1678,7 +1704,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-post-")),
 			"posts.log",
 		);
-		const result = runCli(repo, [], {
+		const result = runChecks(repo, [], {
 			GH_FAIL_CONTEXT: "lapdog/b",
 			GH_POST_LOG: postLog,
 		});
@@ -1687,7 +1713,7 @@ exec ${REAL_GIT} "$@"
 			`posted 1 Commit Status to ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
 		expect(result.stderr).toContain(
-			"error: failed to post Commit Status lapdog/b to GitHub; run gh auth login, then lapdog",
+			"error: failed to post Commit Status lapdog/b to GitHub; run gh auth login, then lapdog checks",
 		);
 		const posts = await readFile(postLog, "utf8");
 		expect(posts).toContain("state=success");
@@ -1696,10 +1722,10 @@ exec ${REAL_GIT} "$@"
 
 	test("reports posting failures and exits one", async () => {
 		const repo = await makeRepo();
-		const result = runCli(repo, [], { GH_POST_FAIL: "1" });
+		const result = runChecks(repo, [], { GH_POST_FAIL: "1" });
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain(
-			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog",
+			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog checks",
 		);
 		expect(result.stdout).not.toContain("posted 1 Commit Status");
 	});
@@ -1708,10 +1734,10 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			'checks:\n  - name: unit\n    command: "echo ok"\n',
 		);
-		const result = runCli(repo, [], { GH_PENDING_FAIL: "1" });
+		const result = runChecks(repo, [], { GH_PENDING_FAIL: "1" });
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain(
-			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog",
+			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog checks",
 		);
 		expect(result.stdout).toContain("unit  passed");
 		expect(result.stdout).toContain("posted 1 Commit Status to");
@@ -1731,7 +1757,7 @@ exec ${REAL_GIT} "$@"
     depends_on: [dependent]
 `;
 		const repo = await makeRepo(config);
-		const result = runCli(repo, ["--jobs", "1"]);
+		const result = runChecks(repo, ["--jobs", "1"]);
 		expect(result.status).toBe(1);
 		expect(result.stdout).toContain("dependent   blocked  depends on base");
 		expect(result.stdout).toContain(
@@ -1745,7 +1771,7 @@ exec ${REAL_GIT} "$@"
     command: echo unit
     depends_on: [base]
 `);
-		const rerunResult = runCli(rerun, [], {
+		const rerunResult = runChecks(rerun, [], {
 			GH_STATUSES: '[{"state":"success","context":"lapdog/base"}]',
 		});
 		expect(rerunResult.status).toBe(0);
@@ -1764,7 +1790,7 @@ exec ${REAL_GIT} "$@"
 `);
 		const runLog = join(repo.dir, "..", `runs-${Date.now()}.log`);
 		const postLog = join(repo.dir, "..", `posts-${Date.now()}.log`);
-		const result = runCli(repo, [], {
+		const result = runChecks(repo, [], {
 			RUN_LOG: runLog,
 			GH_POST_LOG: postLog,
 			GH_PENDING_DELAY: "1",
@@ -1822,7 +1848,7 @@ exec ${REAL_GIT} "$@"
 		] as const;
 		for (const [config, message] of cases) {
 			const repo = await makeRepo(config);
-			const result = runCli(repo);
+			const result = runChecks(repo);
 			expect(result.status).toBe(1);
 			expect(result.stderr).toContain(message);
 		}
@@ -1849,7 +1875,7 @@ exec ${REAL_GIT} "$@"
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "source change"], repo.dir);
 		const postLog = join(await mkdtemp(join(tmpdir(), "lapdog-p4-")), "posts");
-		const result = runCli(repo, ["--force"], { GH_POST_LOG: postLog });
+		const result = runChecks(repo, ["--force"], { GH_POST_LOG: postLog });
 		expect(result.status).toBe(0);
 		expect(result.stdout).toMatch(/source\s+passed/);
 		expect(result.stdout).toMatch(/generated\s+skipped {2}no matching changes/);
@@ -1862,7 +1888,7 @@ exec ${REAL_GIT} "$@"
 		const empty = await makeRepo(
 			`checks:\n  - name: empty\n    command: echo bad\n    run_if_changed: []\n`,
 		);
-		const invalid = runCli(empty);
+		const invalid = runChecks(empty);
 		expect(invalid.status).toBe(1);
 		expect(invalid.stderr).toContain(
 			"run_if_changed must contain at least one glob",
@@ -1880,7 +1906,7 @@ exec ${REAL_GIT} "$@"
 		await writeFile(join(repo.dir, ".github/workflows/ci.yml"), "changed");
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "dotfile change"], repo.dir);
-		const result = runCli(repo);
+		const result = runChecks(repo);
 		expect(result.status, allOutput(result)).toBe(0);
 		expect(result.stdout).toMatch(/env\s+passed/);
 		expect(result.stdout).toMatch(/all\s+passed/);
@@ -1914,7 +1940,7 @@ exec ${REAL_GIT} "$@"
 		await writeFile(join(repo.dir, "app/ignored.txt"), "ignored\n");
 		await mkdir(join(repo.dir, "app/node_modules"), { recursive: true });
 		await writeFile(join(repo.dir, "app/node_modules/dep.js"), "dep\n");
-		const result = runCli(repo, [], { OUT: out });
+		const result = runChecks(repo, [], { OUT: out });
 		expect(result.status).toBe(1);
 		expect(result.stdout.split("\n")).toContain("inside  passed   1s");
 		expect(result.stdout.split("\n")).toContain("kept    failed   1s  exit 3");
@@ -1950,7 +1976,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			`checks:\n  - name: missing\n    copy: nope\n    command: 'touch "$OUT/ran"'\n  - name: file\n    copy: tracked.txt\n    command: 'touch "$OUT/ran"'\n`,
 		);
-		const result = runCli(repo, [], { OUT: out });
+		const result = runChecks(repo, [], { OUT: out });
 		expect(result.status).toBe(1);
 		expect(result.stdout.split("\n")).toContain("missing  failed   1s  exit 1");
 		expect(result.stdout.split("\n")).toContain("file     failed   1s  exit 1");
@@ -1968,7 +1994,7 @@ exec ${REAL_GIT} "$@"
 			const repo = await makeRepo(
 				`checks:\n  - name: unit\n    copy: ${copy}\n    command: echo ok\n`,
 			);
-			const result = runCli(repo);
+			const result = runChecks(repo);
 			expect(result.status, copy).toBe(1);
 			expect(result.stderr, copy).toContain(
 				"checks[0].copy: copy must be a folder path relative to the repository root, e.g. copy: packages/app",
@@ -1996,7 +2022,7 @@ exec ${REAL_GIT} "$@"
 		// Make origin/main stale: the actual branch point contains docs/base.md,
 		// but origin/main is reset to the original commit.
 		git(["push", "-qf", "origin", `${branchPoint}:refs/heads/main`], repo.dir);
-		const result = runCli(repo, ["--force"]);
+		const result = runChecks(repo, ["--force"]);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toMatch(/base\s+passed/);
 		expect(result.stdout).toMatch(/source\s+passed/);
@@ -2006,7 +2032,7 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			`checks:\n  - name: filtered\n    command: echo ran\n    run_if_changed: [docs/**]\n`,
 		);
-		const result = runCli(repo);
+		const result = runChecks(repo);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("filtered  passed");
 	});
@@ -2023,7 +2049,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-p4-passed-")),
 			"posts",
 		);
-		const result = runCli(repo, [], {
+		const result = runChecks(repo, [], {
 			GH_STATUSES: '[{"state":"success","context":"lapdog/docs"}]',
 			GH_POST_LOG: postLog,
 		});
@@ -2045,7 +2071,7 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-p4-all-skipped-")),
 			"posts",
 		);
-		const result = runCli(repo, [], { GH_POST_LOG: postLog });
+		const result = runChecks(repo, [], { GH_POST_LOG: postLog });
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("no matching changes");
 		expect(result.stdout).not.toContain("already passed on");
@@ -2062,7 +2088,7 @@ exec ${REAL_GIT} "$@"
 		await writeFile(join(repo.dir, "docs/readme.md"), "docs");
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "docs change"], repo.dir);
-		const result = runCli(repo, ["--only", "source"]);
+		const result = runChecks(repo, ["--only", "source"]);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toMatch(/source\s+skipped {2}no matching changes/);
 		expect(result.stdout).not.toMatch(/docs\s+(passed|skipped)/);
@@ -2077,7 +2103,7 @@ exec ${REAL_GIT} "$@"
 		await writeFile(join(repo.dir, "tests/unit.ts"), "changed");
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "test change"], repo.dir);
-		const result = runCli(repo, ["--only", "unit"], {
+		const result = runChecks(repo, ["--only", "unit"], {
 			GH_STATUSES: '[{"state":"success","context":"lapdog/build"}]',
 		});
 		expect(result.status).toBe(0);
@@ -2091,7 +2117,7 @@ exec ${REAL_GIT} "$@"
 		);
 		const linked = join(root.dir, "linked");
 		git(["worktree", "add", "-qb", "linked-branch", linked], root.dir);
-		const result = runCli({ ...root, dir: linked });
+		const result = runChecks({ ...root, dir: linked });
 		expect(result.status).toBe(0);
 		const gitDir = await resolveGitDir(linked);
 		expect(

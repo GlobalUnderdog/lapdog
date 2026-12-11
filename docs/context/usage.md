@@ -243,23 +243,23 @@ See the [Run rules](run-rules.md) for the order in which selection, skips, depen
 
 Each error is one line naming what failed, followed by the command that fixes it. Nothing is pushed, run, or posted when the Runner refuses to start.
 
-| Situation                           | Error                                                                                                    | Exit |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------- | ---- |
-| Not a Clean Tree                    | `error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then lapdog`       | 1    |
-| On the default branch               | `error: on default branch main; run git switch -c <branch>, then lapdog`                                 | 1    |
-| Push rejected                       | `error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then lapdog`    | 1    |
-| Push needs credentials              | `error: push to origin needs credentials; run gh auth setup-git, then lapdog`                            | 1    |
-| `--no-push`, commit not on GitHub   | `error: 3f9c2ab is not on GitHub; run lapdog without --no-push`                                          | 1    |
-| No GitHub token                     | `error: no GitHub token; run gh auth login, then lapdog`                                                 | 1    |
-| Invalid `lapdog.yml`                | `error: lapdog.yml is invalid`<br>`checks[0].command: has no command; add one, e.g. command: pnpm test`  | 1    |
-| `lapdog.yml` in the v0.1.0 map form | `error: lapdog.yml: checks must be a list; see usage.md for the list form`                               | 1    |
-| Unknown option                      | `error: unknown option '--forse'`                                                                        | 2    |
-| Unknown `--only` name               | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`             | 2    |
-| Invalid `--jobs` value              | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                          | 2    |
-| `--lock` without a path             | `error: option '--lock <path>' argument missing`                                                         | 2    |
-| `--lock` with `--no-lock`           | `error: use --no-lock or --lock, not both`                                                               | 2    |
-| Lock folder not writable            | `error: cannot create the folder for the lock file <path>; set --lock or LAPDOG_LOCK to a writable path` | 1    |
-| Extra argument                      | `error: too many arguments for 'checks'. Expected 0 arguments but got 1: unit.`                          | 2    |
+| Situation                           | Error                                                                                                        | Exit |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---- |
+| Not a Clean Tree                    | `error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then lapdog checks`    | 1    |
+| On the default branch               | `error: on default branch main; run git switch -c <branch>, then lapdog checks`                              | 1    |
+| Push rejected                       | `error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then lapdog checks` | 1    |
+| Push needs credentials              | `error: push to origin needs credentials; run gh auth setup-git, then lapdog checks`                         | 1    |
+| `--no-push`, commit not on GitHub   | `error: 3f9c2ab is not on GitHub; run lapdog checks without --no-push`                                       | 1    |
+| No GitHub token                     | `error: no GitHub token; run gh auth login, then lapdog checks`                                              | 1    |
+| Invalid `lapdog.yml`                | `error: lapdog.yml is invalid`<br>`checks[0].command: has no command; add one, e.g. command: pnpm test`      | 1    |
+| `lapdog.yml` in the v0.1.0 map form | `error: lapdog.yml: checks must be a list; see usage.md for the list form`                                   | 1    |
+| Unknown option                      | `error: unknown option '--forse'`                                                                            | 2    |
+| Unknown `--only` name               | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`                 | 2    |
+| Invalid `--jobs` value              | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                              | 2    |
+| `--lock` without a path             | `error: option '--lock <path>' argument missing`                                                             | 2    |
+| `--lock` with `--no-lock`           | `error: use --no-lock or --lock, not both`                                                                   | 2    |
+| Lock folder not writable            | `error: cannot create the folder for the lock file <path>; set --lock or LAPDOG_LOCK to a writable path`     | 1    |
+| Extra argument                      | `error: too many arguments for 'checks'. Expected 0 arguments but got 1: unit.`                              | 2    |
 
 The Runner never force-pushes. A rejected push is the Author's to resolve.
 

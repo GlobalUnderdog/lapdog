@@ -79,7 +79,7 @@ export async function postStatus(
 	} catch {
 		if (state !== "error") {
 			console.error(
-				`error: failed to post Commit Status ${context} to GitHub; run gh auth login, then lapdog`,
+				`error: failed to post Commit Status ${context} to GitHub; run gh auth login, then lapdog checks`,
 			);
 		}
 		return false;

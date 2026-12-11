@@ -10,10 +10,9 @@ export async function main() {
 		.usage("<command> [options]")
 		.version(version)
 		.enablePositionalOptions()
-		.exitOverride()
-		.addHelpText("after", "\nOmitting the command runs checks.");
+		.exitOverride();
 
-	configureChecks(program.command("checks", { isDefault: true }), version);
+	configureChecks(program.command("checks"), version);
 	configureScreens(program.command("screens"));
 
 	try {

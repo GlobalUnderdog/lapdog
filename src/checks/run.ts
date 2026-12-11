@@ -38,7 +38,7 @@ async function preflight(options: Options) {
 			.map((line) => line.slice(3))
 			.join(", ");
 		throw new Error(
-			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then lapdog`,
+			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then lapdog checks`,
 		);
 	}
 	const branch = await git.currentBranch();
@@ -50,12 +50,14 @@ async function preflight(options: Options) {
 	}
 	if (branch === defaultBranch)
 		throw new Error(
-			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then lapdog`,
+			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then lapdog checks`,
 		);
 	try {
 		await checkAuth();
 	} catch {
-		throw new Error("error: no GitHub token; run gh auth login, then lapdog");
+		throw new Error(
+			"error: no GitHub token; run gh auth login, then lapdog checks",
+		);
 	}
 	const config = await loadChecks();
 	const sha = await git.headCommit();
@@ -64,7 +66,7 @@ async function preflight(options: Options) {
 			await checkCommit(await repoSlug(), sha);
 		} catch {
 			throw new Error(
-				`error: ${sha.slice(0, 7)} is not on GitHub; run lapdog without --no-push`,
+				`error: ${sha.slice(0, 7)} is not on GitHub; run lapdog checks without --no-push`,
 			);
 		}
 	}

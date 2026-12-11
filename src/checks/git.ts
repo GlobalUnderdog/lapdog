@@ -63,14 +63,14 @@ export async function push(branch: string, noPush: boolean, sha: string) {
 		const text = commandStderr(error);
 		if (isAuthFailure(text))
 			throw new Error(
-				"error: push to origin needs credentials; run gh auth setup-git, then lapdog",
+				"error: push to origin needs credentials; run gh auth setup-git, then lapdog checks",
 			);
 		if (/non-fast-forward|fetch first|rejected/i.test(text))
 			throw new Error(
-				`error: push of ${branch} rejected, origin has newer commits; run git pull --rebase, then lapdog`,
+				`error: push of ${branch} rejected, origin has newer commits; run git pull --rebase, then lapdog checks`,
 			);
 		throw new Error(
-			`error: push of ${branch} failed; run git push, then lapdog`,
+			`error: push of ${branch} failed; run git push, then lapdog checks`,
 		);
 	}
 }

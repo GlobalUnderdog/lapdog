@@ -75,7 +75,7 @@ async function makeRepo(
 	return { dir, branch };
 }
 function lapdog(dir: string, args: string[] = []) {
-	return spawnSync(process.execPath, [BIN, ...args], {
+	return spawnSync(process.execPath, [BIN, "checks", ...args], {
 		cwd: dir,
 		// Never take the real ~/.cache/lapdog.lock; each e2e Run gets its own.
 		env: {
@@ -91,7 +91,7 @@ function lapdog(dir: string, args: string[] = []) {
 }
 // Spawns the Runner asynchronously so a test can poll GitHub while it runs.
 function lapdogAsync(dir: string) {
-	const child = spawn(process.execPath, [BIN], {
+	const child = spawn(process.execPath, [BIN, "checks"], {
 		cwd: dir,
 		// Never take the real ~/.cache/lapdog.lock; each e2e Run gets its own.
 		env: {

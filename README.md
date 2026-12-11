@@ -38,21 +38,21 @@ bunx skills add GlobalUnderdog/lapdog --skill lapdog
 ```
 
 ```sh
-$ pnpm exec lapdog --version   # or: npx lapdog, bunx lapdog
+$ pnpm exec lapdog --version   # or: npx lapdog --version, bunx lapdog --version
 2.0.0
 ```
 
-For one-off runs use `npx github:GlobalUnderdog/lapdog#v2.0.0`, `pnpm dlx`, or `bunx`; pin a tag for repeatability, because `pnpm dlx` and `bunx` cache the moving `#release` ref.
+For one-off runs use `npx github:GlobalUnderdog/lapdog#v2.0.0 checks`, `pnpm dlx`, or `bunx`; pin a tag for repeatability, because `pnpm dlx` and `bunx` cache the moving `#release` ref.
 
 `main` carries source only; installs come from the [`release`](https://github.com/GlobalUnderdog/lapdog/tree/release) branch and its tags.
 
 ### Upgrading to 2.0
 
-Install the `lapdog` package and skill, rename your config to `lapdog.yml`, and update scripts to invoke `lapdog`. Use the `LAPDOG_` prefix for environment variables and update any required GitHub status checks to `lapdog/<check>`.
+Install the `lapdog` package and skill, rename your config to `lapdog.yml`, and update scripts to invoke `lapdog checks`. Use the `LAPDOG_` prefix for environment variables and update any required GitHub status checks to `lapdog/<check>`.
 
 ## Run checks
 
-Commit, then run `lapdog checks`. Existing scripts can still invoke `lapdog` directly.
+Commit, then run `lapdog checks`.
 
 ```console
 $ lapdog checks

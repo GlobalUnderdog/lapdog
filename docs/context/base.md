@@ -17,7 +17,7 @@ To avoid repository bloat, ref contention, and maintenance overhead, we will **n
 
 The solution consists of a lightweight CLI wrapper (`lapdog`) paired with a declarative repository configuration file (`lapdog.yml`):
 
-1. **Trigger:** The agent runs `lapdog` after each commit. By default the runner pushes the current branch first (see **Push Before Posting** below).
+1. **Trigger:** The agent runs `lapdog checks` after each commit. By default the runner pushes the current branch first (see **Push Before Posting** below).
 2. **Declarative Check Definition (`lapdog.yml`):** A committed YAML file at the repository root listing the required checks (e.g., `lint`, `typecheck`, `unit`, or `nektos/act` jobs; `act` needs Docker and does not support every GitHub Actions feature, so an `act` job can behave differently than on GitHub). Each check maps 1-to-1 to a named Commit Status in GitHub (context `lapdog/<check-name>`).
 3. **Clean-State Verification:** Before running any check, the runner verifies that the working tree is clean (`git status --porcelain`) so unverified or uncommitted local edits cannot be certified against a commit SHA.
 4. **Local Execution:** The runner executes each command locally, in parallel (`pMap`; all Checks at once by default, or up to `--jobs N` at a time), and records each exit code and duration. A Check that exceeds its timeout (default 60 seconds; configurable in `lapdog.yml`) is killed and fails. Output is shown in the Author's terminal only. A failing check does not stop the run: every check runs and every result is posted.
