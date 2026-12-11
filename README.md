@@ -163,7 +163,7 @@ src/
   main.ts    Commander CLI entry point
   checks/    check configuration, execution, and Commit Status reporting
   screens/   Storybook capture, comparison, and PR reporting
-  lib/       shared subprocess primitives
+  lib/       mockable subprocess adapters
 ```
 
 ## Development

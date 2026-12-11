@@ -1,11 +1,11 @@
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import dedent from "dedent";
 import { describe, expect, test } from "vitest";
-import { resolveGitDir } from "../src/checks/clis/git.ts";
-import { execFileSync, spawn, spawnSync } from "../src/lib/clis/process.ts";
+import { resolveGitDir } from "../src/lib/clis/git.ts";
 
 const BIN = join(process.cwd(), "bin/lapdog.js");
 const REAL_GIT = execFileSync("which", ["git"], { encoding: "utf8" }).trim();

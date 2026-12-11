@@ -2,19 +2,19 @@ import { appendFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
+import { checkAuth, checkCommit } from "../lib/clis/gh.js";
+import * as git from "../lib/clis/git.js";
+import {
+	errorMessage,
+	killInFlightCommands,
+	waitForInFlightCommands,
+} from "../lib/clis/process.js";
 import {
 	killRunningChecks,
 	type Result,
 	runCheck,
 	terminateRunningChecks,
 } from "./checks.js";
-import { checkAuth, checkCommit } from "./clis/gh.js";
-import * as git from "./clis/git.js";
-import {
-	errorMessage,
-	killInFlightCommands,
-	waitForInFlightCommands,
-} from "./clis/process.js";
 import { type Check, loadChecks } from "./config.js";
 import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
 import { postPending, postStatus, statuses } from "./github.js";

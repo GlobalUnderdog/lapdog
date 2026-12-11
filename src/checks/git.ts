@@ -1,5 +1,5 @@
-import * as git from "./clis/git.js";
-import { commandStderr } from "./clis/process.js";
+import * as git from "../lib/clis/git.js";
+import { commandStderr } from "../lib/clis/process.js";
 
 // Preserve the async wrapper's Promise behavior for callers.
 // biome-ignore lint/suspicious/useAwait: adding await would alter the returned Promise identity

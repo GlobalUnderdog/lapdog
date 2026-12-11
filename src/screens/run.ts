@@ -3,23 +3,18 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findPullRequest } from "../lib/clis/gh.js";
+import * as git from "../lib/clis/git.js";
+import { runNodeCli } from "../lib/clis/process.js";
 import {
 	buildStorybook,
 	captureStories,
 	manifestSchema,
 	renderSentinel,
 } from "./capture.js";
-import * as git from "./clis/git.js";
-import { runNodeCli } from "./clis/process.js";
 import { compareStories, type StoryResult } from "./compare.js";
 import { touchesUi } from "./paths.js";
-import {
-	findPullRequest,
-	imageUrl,
-	parseGitHubRemote,
-	pushImages,
-	upsertComment,
-} from "./publish.js";
+import { imageUrl, parseGitHubRemote, upsertComment } from "./publish.js";
 import { buildReport } from "./report.js";
 
 const started = performance.now();
@@ -264,7 +259,7 @@ export async function runScreens(options: Options) {
 	);
 	const commit =
 		files.length > 0
-			? pushImages(repo, files, `PR #${pr} at ${head.slice(0, 7)}`)
+			? git.pushImages(repo, files, `PR #${pr} at ${head.slice(0, 7)}`)
 			: "";
 	const report = buildReport(
 		base,

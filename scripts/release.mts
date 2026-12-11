@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+
 // Publish this package as a commit on a release branch (HEAD plus the built output), tagged <prefix><version>.
 // Run `node scripts/release.mts --help`. Needs Node >= 22.18 (runs .mts directly) and the `commander` dependency.
 
+import { execFileSync, execSync, spawnSync } from "node:child_process";
 import {
 	appendFileSync,
 	existsSync,
@@ -14,7 +16,6 @@ import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
-import { execFileSync, execSync, spawnSync } from "../src/lib/clis/process.ts";
 
 export interface ReleaseConfig {
 	buildCommand: string | undefined;

@@ -2,9 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import type { ChildProcess } from "../lib/clis/process.js";
-import { extractTree } from "./clis/git.js";
-import { startCheck } from "./clis/process.js";
+import { extractTree } from "../lib/clis/git.js";
+import { startCheck } from "../lib/clis/process.js";
 import type { Check } from "./config.js";
 
 export type Result = {
@@ -22,14 +21,16 @@ export type Result = {
 
 // Checks currently running, so a SIGINT/SIGTERM handler can stop them
 // before posting interrupted statuses and exiting.
-const running = new Set<ChildProcess>();
+type CheckProcess = ReturnType<typeof startCheck>;
+
+const running = new Set<CheckProcess>();
 const KILL_GRACE_MS = 100;
 
 export function killRunningChecks(): void {
 	for (const child of running) signalCheck(child, "SIGKILL");
 }
 
-function signalCheck(child: ChildProcess, signal: NodeJS.Signals): void {
+function signalCheck(child: CheckProcess, signal: NodeJS.Signals): void {
 	try {
 		if (child.pid) process.kill(-child.pid, signal);
 	} catch {
@@ -42,7 +43,7 @@ function signalCheck(child: ChildProcess, signal: NodeJS.Signals): void {
 // period (a Check may ignore SIGTERM), then wait for every exit.
 export async function terminateRunningChecks(): Promise<void> {
 	const children = [...running];
-	const exited = new Set<ChildProcess>();
+	const exited = new Set<CheckProcess>();
 	const closes = children.map(
 		(child) =>
 			new Promise<void>((resolve) => {

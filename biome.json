@@ -37,8 +37,8 @@
 					"level": "error",
 					"options": {
 						"paths": {
-							"child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters.",
-							"node:child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters."
+							"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
+							"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
 						}
 					}
 				}
@@ -62,8 +62,8 @@
 							"level": "error",
 							"options": {
 								"paths": {
-									"child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters.",
-									"node:child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters."
+									"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
+									"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
 								},
 								"patterns": [
 									{
@@ -93,8 +93,8 @@
 							"level": "error",
 							"options": {
 								"paths": {
-									"child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters.",
-									"node:child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters."
+									"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
+									"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
 								},
 								"patterns": [
 									{
@@ -122,8 +122,8 @@
 							"level": "error",
 							"options": {
 								"paths": {
-									"child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters.",
-									"node:child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters."
+									"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
+									"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
 								},
 								"patterns": [
 									{
@@ -181,6 +181,22 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": [
+				"scripts/release.mts",
+				"tests/cli.test.ts",
+				"tests/github.e2e.test.ts",
+				"tests/release.test.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": "off"
+					}
+				}
+			}
 		}
-	]
+	],
+	"plugins": ["./lint/no-re-exports.grit"]
 }

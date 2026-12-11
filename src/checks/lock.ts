@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { probeFlock, startLockWrapper } from "./clis/process.js";
+import { probeFlock, startLockWrapper } from "../lib/clis/process.js";
 
 // LAPDOG_LOCK moves the default lock file; LAPDOG_LOCK_HELD marks the
 // re-exec'd child so it does not take the lock again (and a Check that runs

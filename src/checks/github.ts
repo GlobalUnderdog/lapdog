@@ -1,4 +1,4 @@
-import { createCommitStatus, getCommitStatuses } from "./clis/gh.js";
+import { createCommitStatus, getCommitStatuses } from "../lib/clis/gh.js";
 import type { Check } from "./config.js";
 import { repoSlug } from "./git.js";
 import type { StatusPost } from "./outcome.js";

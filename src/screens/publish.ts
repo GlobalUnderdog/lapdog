@@ -1,11 +1,8 @@
 import {
 	type GitHubRepo,
 	upsertComment as upsertGitHubComment,
-} from "./clis/gh.js";
+} from "../lib/clis/gh.js";
 import { MARKER } from "./report.js";
-
-export { findPullRequest, type GitHubRepo } from "./clis/gh.js";
-export { IMAGE_BRANCH, pushImages } from "./clis/git.js";
 
 /** `owner/name` of the `origin` remote (https or ssh URL). */
 export function parseGitHubRemote(url: string): GitHubRepo {
