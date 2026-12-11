@@ -14,7 +14,7 @@ import {
 } from "./capture.js";
 import { compareStories, type StoryResult } from "./compare.js";
 import { touchesUi } from "./paths.js";
-import { imageUrl, parseGitHubRemote, upsertComment } from "./publish.js";
+import { parseGitHubRemote, publishReport } from "./publish.js";
 import { buildReport } from "./report.js";
 
 const started = performance.now();
@@ -250,23 +250,12 @@ export async function runScreens(options: Options) {
 		return;
 	}
 
-	const prefix = `pr-${pr}/${head.slice(0, 7)}`;
-	const files = results.flatMap(({ images }) =>
-		images.map(({ file }) => ({
-			path: `${prefix}/${file}`,
-			file: join(outDir, file),
-		})),
-	);
-	const commit =
-		files.length > 0
-			? git.pushImages(repo, files, `PR #${pr} at ${head.slice(0, 7)}`)
-			: "";
-	const report = buildReport(
+	const comment = await publishReport(github, pr, {
 		base,
 		head,
 		results,
-		(file) => imageUrl(github, commit, `${prefix}/${file}`),
+		outDir,
 		note,
-	);
-	log(`comment: ${upsertComment(github, pr, report)}`);
+	});
+	log(`comment: ${comment}`);
 }

@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { command } from "./process.js";
+import { stat } from "node:fs/promises";
+import { basename } from "node:path";
+import { command, commandStderr } from "./process.js";
 
 export type GitHubRepo = { owner: string; name: string };
 
@@ -68,6 +70,65 @@ export function findPullRequest(
 		".[0].number // empty",
 	]);
 	return out ? Number(out) : undefined;
+}
+
+export async function uploadPngAttachments(
+	repo: GitHubRepo,
+	files: string[],
+): Promise<Map<string, string>> {
+	const urls = new Map<string, string>();
+	if (files.length === 0) return urls;
+
+	for (const file of files) {
+		if ((await stat(file)).size > 10 * 1024 * 1024)
+			throw new Error(`Image exceeds GitHub's 10 MB attachment limit: ${file}`);
+	}
+
+	const repositoryId = gh([
+		"api",
+		`repos/${repo.owner}/${repo.name}`,
+		"--jq",
+		".id",
+	]);
+	if (!/^[1-9]\d*$/.test(repositoryId))
+		throw new Error(
+			`Could not determine GitHub repository ID for ${repo.owner}/${repo.name}`,
+		);
+
+	for (const file of files) {
+		const name = basename(file);
+		const query = new URLSearchParams({
+			name,
+			content_type: "image/png",
+			repository_id: repositoryId,
+		});
+		// Use the same upload endpoint as gh --attach so we can update the
+		// report by its comment ID after every upload has succeeded.
+		const { stdout } = await command([
+			"gh",
+			"api",
+			`https://uploads.github.com/user-attachments/assets?${query}`,
+			"--method",
+			"POST",
+			"--header",
+			"Content-Type: application/octet-stream",
+			"--header",
+			"Accept: application/vnd.github+json",
+			"--input",
+			file,
+			"--jq",
+			".url",
+		]).catch((error: unknown) => {
+			throw new Error(
+				`Could not upload ${name} to GitHub: ${commandStderr(error).trim()}`,
+			);
+		});
+		const url = stdout.trim();
+		if (!/^https:\/\/github\.com\/user-attachments\/assets\/[\w-]+$/.test(url))
+			throw new Error(`GitHub returned an invalid attachment URL for ${name}`);
+		urls.set(file, url);
+	}
+	return urls;
 }
 
 /** Edits the PR comment that carries the marker, or creates it. */

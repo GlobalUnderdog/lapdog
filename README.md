@@ -152,9 +152,15 @@ pnpm exec lapdog screens --dry-run --out ./visual-diff-report \
 ```
 
 To publish, push your branch, open a pull request, and rerun without
-`--dry-run`. The command pushes images to the `visual-diffs` branch and
-creates or updates a PR comment. Pass `--pr <number>` to choose the pull
-request explicitly. Run `lapdog screens --help` for all options.
+`--dry-run`. The command uploads PNGs as native GitHub attachments and
+creates or updates a PR comment after all uploads succeed. Pass
+`--pr <number>` to choose the pull request explicitly. Run
+`lapdog screens --help` for all options.
+
+Uploads require a credential with write access to the GitHub.com repository
+and permission to upload attachments. The default GitHub Actions
+`GITHUB_TOKEN` may be refused even with write access. Each PNG is limited to
+10 MB. Attachments in public repositories are publicly accessible.
 
 ## Architecture
 

@@ -1,17 +1,7 @@
-import {
-	type ChildProcess,
-	execFile,
-	execFileSync,
-	spawn,
-} from "node:child_process";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { command, safeEnv } from "./process.js";
 
-const IMAGE_BRANCH = "visual-diffs";
-const REMOTE_REF = "refs/visual-diff/remote";
 const executeFile = promisify(execFile);
 
 async function git(args: string[], cwd = process.cwd()): Promise<string> {
@@ -211,81 +201,4 @@ export function extractTree(
 			},
 		);
 	});
-}
-
-const gitSync = (
-	repo: string,
-	args: string[],
-	options: { env?: Record<string, string>; input?: string } = {},
-) =>
-	execFileSync("git", args, {
-		cwd: repo,
-		env: { ...process.env, ...options.env },
-		input: options.input,
-		encoding: "utf8",
-		stdio: ["pipe", "pipe", "pipe"],
-	}).trim();
-
-/**
- * Adds `files` (branch path → local file) on top of the remote image branch
- * and pushes. Retries once if another run pushed first.
- * @returns the commit that holds the images, for permanent links
- */
-export function pushImages(
-	repo: string,
-	files: { path: string; file: string }[],
-	message: string,
-): string {
-	for (let attempt = 0; ; attempt++) {
-		let parent: string | undefined;
-		try {
-			gitSync(repo, [
-				"fetch",
-				"--quiet",
-				"origin",
-				`+refs/heads/${IMAGE_BRANCH}:${REMOTE_REF}`,
-			]);
-			parent = gitSync(repo, ["rev-parse", REMOTE_REF]);
-		} catch {
-			parent = undefined; // The branch doesn't exist yet.
-		}
-		const index = join(tmpdir(), `visual-diff-index-${process.pid}`);
-		const env = { GIT_INDEX_FILE: index };
-		try {
-			gitSync(repo, parent ? ["read-tree", parent] : ["read-tree", "--empty"], {
-				env,
-			});
-			const blobs = gitSync(repo, ["hash-object", "-w", "--stdin-paths"], {
-				input: files.map((f) => f.file).join("\n"),
-			}).split("\n");
-			gitSync(repo, ["update-index", "--add", "--index-info"], {
-				env,
-				input: files.map((f, i) => `100644 ${blobs[i]}\t${f.path}`).join("\n"),
-			});
-			const tree = gitSync(repo, ["write-tree"], { env });
-			// Same images as last time: link to the existing commit.
-			if (parent && gitSync(repo, ["rev-parse", `${parent}^{tree}`]) === tree)
-				return parent;
-			const commit = gitSync(repo, [
-				"commit-tree",
-				tree,
-				...(parent ? ["-p", parent] : []),
-				"-m",
-				message,
-			]);
-			try {
-				gitSync(repo, [
-					"push",
-					"--quiet",
-					"origin",
-					`${commit}:refs/heads/${IMAGE_BRANCH}`,
-				]);
-				return commit;
-			} catch (error) {
-				if (attempt >= 1) throw error;
-			}
-		} finally {
-			rmSync(index, { force: true });
-		}
-	}
 }

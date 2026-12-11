@@ -1,8 +1,11 @@
+import { join } from "node:path";
 import {
 	type GitHubRepo,
-	upsertComment as upsertGitHubComment,
+	uploadPngAttachments,
+	upsertComment,
 } from "../lib/clis/gh.js";
-import { MARKER } from "./report.js";
+import type { StoryResult } from "./compare.js";
+import { buildReport, MARKER } from "./report.js";
 
 /** `owner/name` of the `origin` remote (https or ssh URL). */
 export function parseGitHubRemote(url: string): GitHubRepo {
@@ -11,19 +14,33 @@ export function parseGitHubRemote(url: string): GitHubRepo {
 	return { owner: match[1], name: match[2] };
 }
 
-export function imageUrl(
-	repo: GitHubRepo,
-	commit: string,
-	path: string,
-): string {
-	return `https://github.com/${repo.owner}/${repo.name}/blob/${commit}/${path}?raw=true`;
-}
-
-/** Edits the PR comment that carries MARKER, or creates it. */
-export function upsertComment(
+export async function publishReport(
 	repo: GitHubRepo,
 	pr: number,
-	body: string,
-): string {
-	return upsertGitHubComment(repo, pr, body, MARKER);
+	report: {
+		base: string;
+		head: string;
+		results: StoryResult[];
+		outDir: string;
+		note?: string;
+	},
+): Promise<string> {
+	const { base, head, results, outDir, note } = report;
+	const imagePath = (file: string) => join(outDir, file);
+	const files = results.flatMap(({ images }) =>
+		images.map(({ file }) => imagePath(file)),
+	);
+	const urls = await uploadPngAttachments(repo, files);
+	const body = buildReport(
+		base,
+		head,
+		results,
+		(file) => {
+			const url = urls.get(imagePath(file));
+			if (!url) throw new Error(`Missing GitHub attachment for ${file}`);
+			return url;
+		},
+		note,
+	);
+	return upsertComment(repo, pr, body, MARKER);
 }
