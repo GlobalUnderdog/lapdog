@@ -18,11 +18,11 @@
 	"scripts": {
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-		"test": "vitest run",
-		"test:e2e": "pnpm build && LAPDOG_E2E=1 vitest run tests/github.e2e.test.ts",
+		"test": "vitest run --exclude 'e2e/**'",
+		"test:e2e": "pnpm build && vitest run e2e/",
 		"build": "tsc",
 		"release": "node scripts/release.mts",
-		"verify": "pnpm lint && pnpm typecheck && pnpm build && vitest run",
+		"verify": "pnpm lint && pnpm typecheck && pnpm build && pnpm test",
 		"prepare": "husky"
 	},
 	"dependencies": {

@@ -492,7 +492,7 @@ exit 2
 			scripts?: Record<string, string>;
 		};
 		expect(packed.scripts?.build).toBeUndefined();
-		expect(packed.scripts?.test).toBe("vitest run");
+		expect(packed.scripts?.test).toBe("vitest run --exclude 'e2e/**'");
 		const installDir = await mkdtemp(join(tmpdir(), "lapdog-pack-install-"));
 		execFileSync(
 			"npm",

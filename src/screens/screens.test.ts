@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { expect, it } from "vitest";
-import { compareStories } from "../src/screens/compare.js";
-import { touchesUi } from "../src/screens/paths.js";
-import { buildReport } from "../src/screens/report.js";
+import { compareStories } from "./compare.js";
+import { touchesUi } from "./paths.js";
+import { buildReport } from "./report.js";
 
 it("pairs stories by ID and reports changed, resized, added and removed screenshots", async () => {
 	const root = await mkdtemp(join(tmpdir(), "visual-diff-test-"));

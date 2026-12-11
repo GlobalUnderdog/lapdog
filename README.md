@@ -171,9 +171,14 @@ src/
 ```sh
 pnpm install
 pnpm verify        # lint + typecheck + build + unit tests; run before review
-pnpm test:e2e      # pushes a throwaway branch and posts real Commit Statuses
+pnpm test:e2e      # runs the local CLI and release suites
 pnpm release check # build and validate the next release commit locally
 ```
+
+- Unit tests are preferred and should be fast by mocking subprocess calls. They should be co-located with the feature they are testing.
+- E2E tests use the actual CLIs and can set up a sample repository. Put them in [`e2e/`](e2e/).
+
+Run `LAPDOG_GITHUB_E2E=1 pnpm test:e2e` to also push a throwaway branch and post real GitHub Commit Statuses.
 
 Releases are automated: bump `version` in package.json and push to `main`; a workflow publishes and verifies the install nine ways. Never publish to the npm registry. See [AGENTS.md](AGENTS.md) for the full working agreement.
 

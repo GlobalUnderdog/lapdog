@@ -1,12 +1,8 @@
 import { expect, test } from "vitest";
-import type { Result } from "../src/checks/checks.js";
-import { ConfigSchema } from "../src/checks/config.js";
-import {
-	outcome,
-	postingOutcome,
-	shutdownPosts,
-} from "../src/checks/outcome.js";
-import { planRun } from "../src/checks/plan.js";
+import type { Result } from "./checks.js";
+import { ConfigSchema } from "./config.js";
+import { outcome, postingOutcome, shutdownPosts } from "./outcome.js";
+import { planRun } from "./plan.js";
 
 // biome-ignore lint/security/noSecrets: deterministic test fixture, not a credential
 const sha = "abcdef1234567890";

@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // End-to-end: real git push and real Commit Statuses on this GitHub repo.
-// Opt in with LAPDOG_E2E=1 (`pnpm test:e2e`). Needs a gh login (or
+// Opt in with LAPDOG_GITHUB_E2E=1 (`LAPDOG_GITHUB_E2E=1 pnpm test:e2e`). Needs a gh login (or
 // GH_TOKEN) that can push branches and write statuses to the repo.
 import { afterAll, describe, expect, test } from "vitest";
 
@@ -244,129 +244,132 @@ describe("final-status readiness", () => {
 	});
 });
 
-describe.skipIf(process.env.LAPDOG_E2E !== "1")("lapdog on GitHub", () => {
-	test("MC-05: shows a pending lapdog Commit Status on GitHub while a slow Check still runs", {
-		timeout: 180000,
-	}, async () => {
-		const { dir, branch } = await makeRepo(8);
-		const sha = run("git", ["rev-parse", "HEAD"], dir);
-		const short = sha.slice(0, 7);
-		const runner = lapdogAsync(dir);
-		// Poll the combined status endpoint while the slow Check (timeout 8s)
-		// still runs; some lapdog/* context must read pending at least once.
-		// The first polls may race the branch push (404), so retry failed reads.
-		let pendingSeen = false;
-		const deadline = Date.now() + 30000;
-		while (!pendingSeen && Date.now() < deadline) {
-			pendingSeen = Object.entries(latestStatusesOrNone(sha)).some(
-				([context, value]) =>
-					context.startsWith("lapdog/") && value.startsWith("pending"),
+describe.skipIf(process.env.LAPDOG_GITHUB_E2E !== "1")(
+	"lapdog on GitHub",
+	() => {
+		test("MC-05: shows a pending lapdog Commit Status on GitHub while a slow Check still runs", {
+			timeout: 180000,
+		}, async () => {
+			const { dir, branch } = await makeRepo(8);
+			const sha = run("git", ["rev-parse", "HEAD"], dir);
+			const short = sha.slice(0, 7);
+			const runner = lapdogAsync(dir);
+			// Poll the combined status endpoint while the slow Check (timeout 8s)
+			// still runs; some lapdog/* context must read pending at least once.
+			// The first polls may race the branch push (404), so retry failed reads.
+			let pendingSeen = false;
+			const deadline = Date.now() + 30000;
+			while (!pendingSeen && Date.now() < deadline) {
+				pendingSeen = Object.entries(latestStatusesOrNone(sha)).some(
+					([context, value]) =>
+						context.startsWith("lapdog/") && value.startsWith("pending"),
+				);
+				if (!pendingSeen) await sleep(300);
+			}
+			expect(pendingSeen).toBe(true);
+			const result = await runner.exited;
+			if (result.status !== 1) throw new Error(`run: ${result.output}`);
+			expect(result.output).toContain(`pushed ${branch} to origin (${short})`);
+			expect(result.output).toContain(
+				`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
 			);
-			if (!pendingSeen) await sleep(300);
-		}
-		expect(pendingSeen).toBe(true);
-		const result = await runner.exited;
-		if (result.status !== 1) throw new Error(`run: ${result.output}`);
-		expect(result.output).toContain(`pushed ${branch} to origin (${short})`);
-		expect(result.output).toContain(
-			`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
-		);
-		// The poll is satisfied only by the final state and description of
-		// every expected context, never by a still-pending one.
-		const finals = {
-			"lapdog/fail": /^failure: failed in \d+s \(exit 1\)$/,
-			"lapdog/pass": /^success: passed in \d+s$/,
-			"lapdog/slow": /^failure: failed in \d+s \(timeout\)$/,
-		} as const;
-		const statuses = await eventually(
-			() => latestStatuses(sha),
-			(s) => finalStatusesReady(s, finals),
-		);
-		for (const [context, pattern] of Object.entries(finals))
-			expect(statuses[context]).toMatch(pattern);
-	});
+			// The poll is satisfied only by the final state and description of
+			// every expected context, never by a still-pending one.
+			const finals = {
+				"lapdog/fail": /^failure: failed in \d+s \(exit 1\)$/,
+				"lapdog/pass": /^success: passed in \d+s$/,
+				"lapdog/slow": /^failure: failed in \d+s \(timeout\)$/,
+			} as const;
+			const statuses = await eventually(
+				() => latestStatuses(sha),
+				(s) => finalStatusesReady(s, finals),
+			);
+			for (const [context, pattern] of Object.entries(finals))
+				expect(statuses[context]).toMatch(pattern);
+		});
 
-	test("pushes the branch, posts real Commit Statuses, skips passed Checks, and --force reposts", {
-		timeout: 180000,
-	}, async () => {
-		const { dir, branch } = await makeRepo();
-		const sha = run("git", ["rev-parse", "HEAD"], dir);
-		const short = sha.slice(0, 7);
+		test("pushes the branch, posts real Commit Statuses, skips passed Checks, and --force reposts", {
+			timeout: 180000,
+		}, async () => {
+			const { dir, branch } = await makeRepo();
+			const sha = run("git", ["rev-parse", "HEAD"], dir);
+			const short = sha.slice(0, 7);
 
-		let result = lapdog(dir);
-		if (result.status !== 1)
-			throw new Error(`first run: ${result.stderr}\n${result.stdout}`);
-		expect(result.stderr).toContain(`pushed ${branch} to origin (${short})`);
-		expect(result.stdout).toMatch(/^pass +passed +\d+s$/m);
-		expect(result.stdout).toMatch(/^fail +failed +\d+s +exit 1$/m);
-		expect(result.stdout).toMatch(/^slow +failed +\d+s +timeout$/m);
-		expect(result.stdout).toContain(
-			`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
-		);
-		const head = run(
-			"git",
-			["ls-remote", "origin", `refs/heads/${branch}`],
-			dir,
-		);
-		expect(head.startsWith(sha)).toBe(true);
-		const finals = {
-			"lapdog/fail": /^failure: failed in \d+s \(exit 1\)$/,
-			"lapdog/pass": /^success: passed in \d+s$/,
-			"lapdog/slow": /^failure: failed in \d+s \(timeout\)$/,
-		} as const;
-		let statuses = await eventually(
-			() => latestStatuses(sha),
-			(s) => finalStatusesReady(s, finals),
-		);
-		expect(statuses["lapdog/pass"]).toMatch(/^success: passed in \d+s$/);
-		expect(statuses["lapdog/fail"]).toMatch(
-			/^failure: failed in \d+s \(exit 1\)$/,
-		);
-		expect(statuses["lapdog/slow"]).toMatch(
-			/^failure: failed in \d+s \(timeout\)$/,
-		);
+			let result = lapdog(dir);
+			if (result.status !== 1)
+				throw new Error(`first run: ${result.stderr}\n${result.stdout}`);
+			expect(result.stderr).toContain(`pushed ${branch} to origin (${short})`);
+			expect(result.stdout).toMatch(/^pass +passed +\d+s$/m);
+			expect(result.stdout).toMatch(/^fail +failed +\d+s +exit 1$/m);
+			expect(result.stdout).toMatch(/^slow +failed +\d+s +timeout$/m);
+			expect(result.stdout).toContain(
+				`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
+			);
+			const head = run(
+				"git",
+				["ls-remote", "origin", `refs/heads/${branch}`],
+				dir,
+			);
+			expect(head.startsWith(sha)).toBe(true);
+			const finals = {
+				"lapdog/fail": /^failure: failed in \d+s \(exit 1\)$/,
+				"lapdog/pass": /^success: passed in \d+s$/,
+				"lapdog/slow": /^failure: failed in \d+s \(timeout\)$/,
+			} as const;
+			let statuses = await eventually(
+				() => latestStatuses(sha),
+				(s) => finalStatusesReady(s, finals),
+			);
+			expect(statuses["lapdog/pass"]).toMatch(/^success: passed in \d+s$/);
+			expect(statuses["lapdog/fail"]).toMatch(
+				/^failure: failed in \d+s \(exit 1\)$/,
+			);
+			expect(statuses["lapdog/slow"]).toMatch(
+				/^failure: failed in \d+s \(timeout\)$/,
+			);
 
-		result = lapdog(dir);
-		if (result.status !== 1)
-			throw new Error(`rerun: ${result.stderr}\n${result.stdout}`);
-		expect(result.stderr).toContain(
-			`${branch} already up to date on origin (${short})`,
-		);
-		expect(result.stdout).toMatch(/^pass +skipped +already passed$/m);
-		expect(result.stdout).toContain(
-			`posted 2 Commit Statuses to ${short}; 2 of 3 Checks failed`,
-		);
-		expect(
-			await eventually(
-				() => statusCount(sha, "lapdog/pass"),
-				// Each executed Check posts pending + final: 2 history entries
-				// per context after the initial Run.
-				(count) => count === 2,
-			),
-		).toBe(2);
+			result = lapdog(dir);
+			if (result.status !== 1)
+				throw new Error(`rerun: ${result.stderr}\n${result.stdout}`);
+			expect(result.stderr).toContain(
+				`${branch} already up to date on origin (${short})`,
+			);
+			expect(result.stdout).toMatch(/^pass +skipped +already passed$/m);
+			expect(result.stdout).toContain(
+				`posted 2 Commit Statuses to ${short}; 2 of 3 Checks failed`,
+			);
+			expect(
+				await eventually(
+					() => statusCount(sha, "lapdog/pass"),
+					// Each executed Check posts pending + final: 2 history entries
+					// per context after the initial Run.
+					(count) => count === 2,
+				),
+			).toBe(2);
 
-		result = lapdog(dir, ["--force", "--no-push"]);
-		if (result.status !== 1)
-			throw new Error(`force: ${result.stderr}\n${result.stdout}`);
-		expect(result.stdout).toMatch(/^pass +passed +\d+s$/m);
-		expect(result.stdout).toContain(
-			`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
-		);
-		expect(
-			await eventually(
-				() => statusCount(sha, "lapdog/pass"),
-				// The --force Run adds another pending + final pair: 4 entries.
-				(count) => count === 4,
-			),
-		).toBe(4);
-		statuses = await eventually(
-			() => latestStatuses(sha),
-			(s) => finalStatusesReady(s, finals),
-		);
-		expect(Object.keys(statuses).sort()).toEqual([
-			"lapdog/fail",
-			"lapdog/pass",
-			"lapdog/slow",
-		]);
-	});
-});
+			result = lapdog(dir, ["--force", "--no-push"]);
+			if (result.status !== 1)
+				throw new Error(`force: ${result.stderr}\n${result.stdout}`);
+			expect(result.stdout).toMatch(/^pass +passed +\d+s$/m);
+			expect(result.stdout).toContain(
+				`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
+			);
+			expect(
+				await eventually(
+					() => statusCount(sha, "lapdog/pass"),
+					// The --force Run adds another pending + final pair: 4 entries.
+					(count) => count === 4,
+				),
+			).toBe(4);
+			statuses = await eventually(
+				() => latestStatuses(sha),
+				(s) => finalStatusesReady(s, finals),
+			);
+			expect(Object.keys(statuses).sort()).toEqual([
+				"lapdog/fail",
+				"lapdog/pass",
+				"lapdog/slow",
+			]);
+		});
+	},
+);

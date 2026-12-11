@@ -21,6 +21,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - run: pnpm exec vitest run e2e/
       - name: Verify packed install
         run: |
           set -euo pipefail
@@ -60,7 +61,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:e2e
+      - run: pnpm build
+      - run: LAPDOG_GITHUB_E2E=1 pnpm exec vitest run e2e/github.e2e.test.ts
       - name: Sweep leftover test branches
         if: always()
         run: |

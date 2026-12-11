@@ -170,7 +170,7 @@
 			}
 		},
 		{
-			"includes": ["tests/cli.test.ts"],
+			"includes": ["e2e/cli.test.ts"],
 			"linter": {
 				"rules": {
 					"suspicious": {
@@ -185,9 +185,9 @@
 		{
 			"includes": [
 				"scripts/release.mts",
-				"tests/cli.test.ts",
-				"tests/github.e2e.test.ts",
-				"tests/release.test.ts"
+				"e2e/cli.test.ts",
+				"e2e/github.e2e.test.ts",
+				"e2e/release.test.ts"
 			],
 			"linter": {
 				"rules": {

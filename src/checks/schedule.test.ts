@@ -1,12 +1,7 @@
 import { expect, test } from "vitest";
-import { ConfigSchema } from "../src/checks/config.js";
-import { planRun } from "../src/checks/plan.js";
-import {
-	type Event,
-	resolveJobs,
-	start,
-	step,
-} from "../src/checks/schedule.js";
+import { ConfigSchema } from "./config.js";
+import { planRun } from "./plan.js";
+import { type Event, resolveJobs, start, step } from "./schedule.js";
 
 test("resolveJobs: --jobs wins, then the config, else unlimited", () => {
 	expect(resolveJobs(undefined, undefined)).toBe(Number.POSITIVE_INFINITY);

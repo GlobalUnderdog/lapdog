@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { ConfigSchema } from "../src/checks/config.js";
-import { planRun } from "../src/checks/plan.js";
+import { ConfigSchema } from "./config.js";
+import { planRun } from "./plan.js";
 
 const { checks } = ConfigSchema.parse({
 	checks: [
