@@ -1,10 +1,10 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import dedent from "dedent";
 import { describe, expect, test } from "vitest";
+import { execFileSync, spawn, spawnSync } from "../src/clis/process.ts";
 import { resolveGitDir } from "../src/index.ts";
 
 const BIN = join(process.cwd(), "bin/lapdog.js");

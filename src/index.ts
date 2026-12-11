@@ -9,6 +9,13 @@ import {
 	terminateRunningChecks,
 } from "./checks.js";
 import { type Options, parseArgs, ROOT_HELP, validateOnly } from "./cli.js";
+import { checkAuth, checkCommit } from "./clis/gh.js";
+import * as git from "./clis/git.js";
+import {
+	errorMessage,
+	killInFlightCommands,
+	waitForInFlightCommands,
+} from "./clis/process.js";
 import { type Check, loadChecks } from "./config.js";
 import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
 import { postPending, postStatus, statuses } from "./github.js";
@@ -21,18 +28,11 @@ import {
 	shutdownPosts,
 } from "./outcome.js";
 import { planRun } from "./plan.js";
-import {
-	command,
-	errorMessage,
-	git,
-	killInFlightCommands,
-	waitForInFlightCommands,
-} from "./proc.js";
 import { printCheckResults, printFailurePreviews } from "./report.js";
 import { type Event, resolveJobs, start, step } from "./schedule.js";
 
 async function preflight(options: Options) {
-	const dirty = await git(["status", "--porcelain"]);
+	const dirty = await git.workingTreeStatus();
 	if (dirty) {
 		const files = dirty
 			.split("\n")
@@ -42,12 +42,10 @@ async function preflight(options: Options) {
 			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then lapdog`,
 		);
 	}
-	const branch = await git(["branch", "--show-current"]);
+	const branch = await git.currentBranch();
 	let defaultBranch = "main";
 	try {
-		defaultBranch = (
-			await git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
-		).replace("origin/", "");
+		defaultBranch = (await git.remoteDefaultBranch()).replace("origin/", "");
 	} catch {
 		/* no remote HEAD */
 	}
@@ -56,15 +54,15 @@ async function preflight(options: Options) {
 			`error: on default branch ${defaultBranch}; run git switch -c <branch>, then lapdog`,
 		);
 	try {
-		await command(["gh", "auth", "token"]);
+		await checkAuth();
 	} catch {
 		throw new Error("error: no GitHub token; run gh auth login, then lapdog");
 	}
 	const config = await loadChecks();
-	const sha = await git(["rev-parse", "HEAD"]);
+	const sha = await git.headCommit();
 	if (options.noPush) {
 		try {
-			await command(["gh", "api", `repos/${await repoSlug()}/commits/${sha}`]);
+			await checkCommit(await repoSlug(), sha);
 		} catch {
 			throw new Error(
 				`error: ${sha.slice(0, 7)} is not on GitHub; run lapdog without --no-push`,

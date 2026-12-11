@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir } from "node:os";
@@ -6,13 +5,13 @@ import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { chromium } from "playwright";
+import * as git from "../clis/git.js";
+import { runNodeCli } from "../clis/process.js";
 import {
 	buildStorybook,
 	captureStories,
-	hasStorybook,
 	manifestSchema,
 	renderSentinel,
-	run,
 } from "./capture.js";
 import { compareStories, type StoryResult } from "./compare.js";
 import { touchesUi } from "./paths.js";
@@ -140,7 +139,7 @@ export async function runScreens(args: string[]) {
 			...(options.withDeps ? ["--with-deps"] : []),
 			"chromium",
 		];
-		const result = spawnSync(process.execPath, args, { stdio: "inherit" });
+		const result = runNodeCli(args);
 		if (result.error) throw result.error;
 		process.exitCode = result.status ?? 1;
 		return;
@@ -156,41 +155,22 @@ export async function runScreens(args: string[]) {
 	const watch = options.watch.map(
 		(path) => repositoryPath(path) + (path.endsWith("/") ? "/" : ""),
 	);
-	const repo = await run(
-		"git",
-		["rev-parse", "--show-toplevel"],
-		process.cwd(),
-	);
-	if (!options.base)
-		await run("git", ["fetch", "--quiet", "origin", "main"], repo);
-	const head = await run(
-		"git",
-		["rev-parse", `${options.head}^{commit}`],
-		repo,
-	);
-	const base = await run(
-		"git",
-		options.base
-			? ["rev-parse", `${options.base}^{commit}`]
-			: ["merge-base", "origin/main", head],
-		repo,
-	);
+	const repo = await git.repositoryRoot(process.cwd());
+	if (!options.base) await git.fetchOriginBranch(repo, "main");
+	const head = await git.resolveCommit(repo, options.head);
+	const base = options.base
+		? await git.resolveCommit(repo, options.base)
+		: await git.mergeBase(repo, "origin/main", head);
 	log(`base ${base.slice(0, 7)} → head ${head.slice(0, 7)}`);
 
 	const github = options.dryRun
 		? undefined
-		: parseGitHubRemote(
-				await run("git", ["remote", "get-url", "origin"], repo),
-			);
+		: parseGitHubRemote(await git.originRemoteUrl(repo));
 	let pr: number | undefined;
 	if (github) {
-		const branch = await run(
-			"git",
-			["rev-parse", "--abbrev-ref", "HEAD"],
-			repo,
-		);
-		await run("git", ["fetch", "--quiet", "origin", branch], repo);
-		const pushed = await run("git", ["rev-parse", `origin/${branch}`], repo);
+		const branch = await git.headBranch(repo);
+		await git.fetchOriginBranch(repo, branch);
+		const pushed = await git.remoteTrackingCommit(repo, branch);
 		if (pushed !== head)
 			throw new Error(
 				`push ${branch} first so origin matches ${head.slice(0, 7)}`,
@@ -202,10 +182,7 @@ export async function runScreens(args: string[]) {
 			);
 	}
 
-	const commonDir = resolve(
-		repo,
-		await run("git", ["rev-parse", "--git-common-dir"], repo),
-	);
+	const commonDir = resolve(repo, await git.commonDir(repo));
 	const cache = join(
 		homedir(),
 		".cache",
@@ -216,21 +193,13 @@ export async function runScreens(args: string[]) {
 	const outDir =
 		options.out ??
 		join(cache, "out", `${head.slice(0, 7)}-${base.slice(0, 7)}`);
-	const changed = (
-		await run(
-			"git",
-			["diff", "--name-only", "--no-renames", "-z", base, head],
-			repo,
-		)
-	)
-		.split("\0")
-		.filter(Boolean);
+	const changed = await git.diffPaths(repo, base, head);
 	let results: StoryResult[] = [];
 	let note: string | undefined;
 	if (touchesUi(changed, watch)) {
 		const [baseHasStories, headHasStories] = await Promise.all([
-			hasStorybook(repo, base, storybook.config),
-			hasStorybook(repo, head, storybook.config),
+			git.hasTrackedPath(repo, base, storybook.config),
+			git.hasTrackedPath(repo, head, storybook.config),
 		]);
 		if (!baseHasStories)
 			note =

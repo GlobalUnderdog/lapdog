@@ -1,9 +1,10 @@
-import { command, commandStderr, git } from "./proc.js";
+import * as git from "./clis/git.js";
+import { commandStderr } from "./clis/process.js";
 
 // Preserve the async wrapper's Promise behavior for callers.
 // biome-ignore lint/suspicious/useAwait: adding await would alter the returned Promise identity
 export async function resolveGitDir(cwd = process.cwd()): Promise<string> {
-	return git(["rev-parse", "--path-format=absolute", "--git-dir"], cwd);
+	return git.resolveGitDir(cwd);
 }
 
 // Uses the merge base found by preflight's default-branch remote, without
@@ -13,12 +14,8 @@ export async function changedFiles(
 	cwd = process.cwd(),
 ): Promise<string[] | undefined> {
 	try {
-		const base = await git(
-			["merge-base", `origin/${defaultBranch}`, "HEAD"],
-			cwd,
-		);
-		const names = await git(["diff", "--name-only", base, "HEAD"], cwd);
-		return names ? names.split("\n").filter(Boolean) : [];
+		const base = await git.mergeBaseWithOrigin(defaultBranch, cwd);
+		return await git.diffNames(base, cwd);
 	} catch {
 		return undefined;
 	}
@@ -31,9 +28,9 @@ export async function changedFiles(
 let slugLookup: Promise<string> | undefined;
 
 export function repoSlug(): Promise<string> {
-	slugLookup ??= git(["config", "--get", "remote.origin.url"]).then((url) =>
-		url.replace(/^.*github\.com[/:]/, "").replace(/\.git$/, ""),
-	);
+	slugLookup ??= git
+		.originConfigUrl()
+		.then((url) => url.replace(/^.*github\.com[/:]/, "").replace(/\.git$/, ""));
 	return slugLookup;
 }
 
@@ -48,7 +45,7 @@ export async function push(branch: string, noPush: boolean, sha: string) {
 	console.error("pushing…");
 	let remoteSha = "";
 	try {
-		remoteSha = await git(["ls-remote", "origin", `refs/heads/${branch}`]);
+		remoteSha = await git.remoteBranchRef(branch);
 	} catch {
 		/* push will provide the useful error */
 	}
@@ -59,15 +56,8 @@ export async function push(branch: string, noPush: boolean, sha: string) {
 		return;
 	}
 	try {
-		const upstream = await git([
-			"rev-parse",
-			"--abbrev-ref",
-			"--symbolic-full-name",
-			"@{u}",
-		]).catch(() => "");
-		await command(
-			upstream ? ["git", "push"] : ["git", "push", "-u", "origin", branch],
-		);
+		const upstream = await git.upstreamBranch().catch(() => "");
+		await git.pushBranch(branch, Boolean(upstream));
 		console.error(`pushed ${branch} to origin (${sha.slice(0, 7)})`);
 	} catch (error) {
 		const text = commandStderr(error);

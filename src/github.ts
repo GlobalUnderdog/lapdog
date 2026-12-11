@@ -1,7 +1,7 @@
+import { createCommitStatus, getCommitStatuses } from "./clis/gh.js";
 import type { Check } from "./config.js";
 import { repoSlug } from "./git.js";
 import type { StatusPost } from "./outcome.js";
-import { command } from "./proc.js";
 
 export type CommitStatus = {
 	state: "pending" | "success" | "failure" | "error";
@@ -35,12 +35,7 @@ export async function statuses(
 	sha: string,
 ): Promise<Map<string, Pick<CommitStatus, "state" | "description">>> {
 	try {
-		const response = await command([
-			"gh",
-			"api",
-			`repos/${await repoSlug()}/commits/${sha}/status?per_page=100`,
-		]);
-		const combined: unknown = JSON.parse(response.stdout);
+		const combined = await getCommitStatuses(await repoSlug(), sha);
 		if (!(isRecord(combined) && Array.isArray(combined.statuses)))
 			return new Map();
 		const latest = new Map<
@@ -77,23 +72,9 @@ export async function postStatus(
 	sha: string,
 	timeout: number = POST_TIMEOUT_MS,
 ): Promise<boolean> {
-	const { context, state, description } = post;
+	const { context, state } = post;
 	try {
-		await command(
-			[
-				"gh",
-				"api",
-				`repos/${await repoSlug()}/statuses/${sha}`,
-				"-f",
-				`state=${state}`,
-				"-f",
-				`context=${context}`,
-				"-f",
-				`description=${description}`,
-			],
-			process.cwd(),
-			timeout,
-		);
+		await createCommitStatus(await repoSlug(), sha, post, timeout);
 		return true;
 	} catch {
 		if (state !== "error") {

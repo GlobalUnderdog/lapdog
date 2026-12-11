@@ -1,9 +1,11 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
 	"files": {
-		"includes": ["**", "!**/dist", "!**/node_modules", "!**/bin", "!**/.vitest"]
+		"includes": ["**", "!**/dist", "!**/node_modules", "!**/.vitest"]
 	},
-	"formatter": { "enabled": true },
+	"formatter": {
+		"enabled": true
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
@@ -17,7 +19,9 @@
 				"useLiteralKeys": "error",
 				"noExcessiveCognitiveComplexity": {
 					"level": "warn",
-					"options": { "maxAllowedComplexity": 25 }
+					"options": {
+						"maxAllowedComplexity": 25
+					}
 				}
 			},
 			"style": {
@@ -28,7 +32,16 @@
 				"useAsConstAssertion": "error",
 				"noNegationElse": "error",
 				"useExplicitLengthCheck": "error",
-				"useNumberNamespace": "error"
+				"useNumberNamespace": "error",
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"paths": {
+							"child_process": "Put subprocess calls in src/clis and export a named operation so unit tests can mock it without launching an external binary.",
+							"node:child_process": "Put subprocess calls in src/clis and export a named operation so unit tests can mock it without launching an external binary."
+						}
+					}
+				}
 			},
 			"suspicious": {
 				"useAwait": "error",
@@ -41,11 +54,25 @@
 	},
 	"overrides": [
 		{
+			"includes": ["src/clis/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": "off"
+					}
+				}
+			}
+		},
+		{
 			"includes": ["tests/cli.test.ts"],
 			"linter": {
 				"rules": {
-					"suspicious": { "noTemplateCurlyInString": "off" },
-					"security": { "noSecrets": "off" }
+					"suspicious": {
+						"noTemplateCurlyInString": "off"
+					},
+					"security": {
+						"noSecrets": "off"
+					}
 				}
 			}
 		}

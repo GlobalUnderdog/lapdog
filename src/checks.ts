@@ -1,10 +1,10 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { extractTree } from "./clis/git.js";
+import { type ChildProcess, startCheck } from "./clis/process.js";
 import type { Check } from "./config.js";
-import { safeEnv } from "./proc.js";
 
 export type Result = {
 	check: Check;
@@ -62,59 +62,6 @@ export async function terminateRunningChecks(): Promise<void> {
 	await Promise.all(closes);
 }
 
-// Extracts `path` as committed at `sha` into `dir`: `git archive` of that
-// tree piped into `tar`, so the copy holds only committed files, never
-// untracked or ignored ones, and nothing from outside `path`.
-function extractTree(
-	root: string,
-	sha: string,
-	path: string,
-	dir: string,
-): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const tree = path === "." ? sha : `${sha}:${path}`;
-		const archive = spawn("git", ["archive", "--format=tar", tree], {
-			cwd: root,
-			env: safeEnv,
-			stdio: ["ignore", "pipe", "pipe"],
-		});
-		const tar = spawn("tar", ["-x", "-C", dir], {
-			stdio: ["pipe", "ignore", "pipe"],
-		});
-		let archiveError = "";
-		let tarError = "";
-		archive.stderr?.on("data", (data: Buffer) => {
-			archiveError += data.toString();
-		});
-		tar.stderr?.on("data", (data: Buffer) => {
-			tarError += data.toString();
-		});
-		archive.stdout?.pipe(tar.stdin as NodeJS.WritableStream);
-		const closed = (child: ChildProcess) =>
-			new Promise<number>((done) => {
-				child.on("error", () => done(1));
-				child.on("close", (code) => done(code ?? 1));
-			});
-		Promise.all([closed(archive), closed(tar)]).then(
-			([archiveCode, tarCode]) => {
-				if (archiveCode !== 0)
-					reject(
-						new Error(
-							`copy: ${path} is not a folder at ${sha.slice(0, 7)}; fix copy in lapdog.yml (${archiveError.trim() || `git archive exited ${archiveCode}`})`,
-						),
-					);
-				else if (tarCode === 0) resolve();
-				else
-					reject(
-						new Error(
-							`copy: extracting ${path} failed (${tarError.trim() || `tar exited ${tarCode}`})`,
-						),
-					);
-			},
-		);
-	});
-}
-
 // Runs a Check's command. Every Check gets LAPDOG_ROOT, the worktree's
 // root. A Check with `copy` runs in a fresh temp directory holding only
 // that folder at `sha`; the copy is deleted when the Check passes and kept,
@@ -169,12 +116,7 @@ function spawnCheck(
 	start: number,
 ): Promise<Result> {
 	return new Promise((resolve) => {
-		const child = spawn(check.command, {
-			shell: true,
-			cwd,
-			env: { ...safeEnv, LAPDOG_ROOT: root },
-			detached: true,
-		});
+		const child = startCheck(check.command, cwd, root);
 		if (child.pid) running.add(child);
 		let output = "";
 		let settled = false;

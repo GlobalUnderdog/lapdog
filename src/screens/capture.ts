@@ -1,14 +1,13 @@
-import { exec, execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { Browser } from "playwright";
 import sirv from "sirv";
 import { z } from "zod";
 
-const executeFile = promisify(execFile);
-const executeShell = promisify(exec);
+import { addDetachedWorktree, checkoutDetached } from "../clis/git.js";
+
+import { runStorybookCommand } from "../clis/process.js";
 export type StorybookOptions = {
 	config: string;
 	output: string;
@@ -28,21 +27,6 @@ const indexSchema = z.object({
 export const manifestSchema = z.array(storySchema);
 export type Manifest = z.infer<typeof manifestSchema>;
 
-export async function run(command: string, args: string[], cwd: string) {
-	const { stdout } = await executeFile(command, args, { cwd });
-	return stdout.trimEnd();
-}
-
-export async function hasStorybook(repo: string, sha: string, config: string) {
-	return Boolean(
-		await run(
-			"git",
-			["--literal-pathspecs", "ls-tree", sha, "--", config],
-			repo,
-		),
-	);
-}
-
 export async function buildStorybook(
 	repo: string,
 	dir: string,
@@ -53,13 +37,9 @@ export async function buildStorybook(
 	await mkdir(dir, { recursive: true });
 	const hasWorktree = await readFile(join(dir, ".git"), "utf8").catch(() => "");
 	if (hasWorktree) {
-		await run("git", ["checkout", "--quiet", "--detach", "--force", sha], dir);
+		await checkoutDetached(dir, sha);
 	} else {
-		await run(
-			"git",
-			["worktree", "add", "--quiet", "--detach", dir, sha],
-			repo,
-		);
+		await addDetachedWorktree(repo, dir, sha);
 	}
 
 	const output = join(dir, options.output);
@@ -70,16 +50,10 @@ export async function buildStorybook(
 
 	if (options.installCommand) {
 		log("installing dependencies");
-		await executeShell(options.installCommand, {
-			cwd: dir,
-			maxBuffer: 16 * 1024 * 1024,
-		});
+		await runStorybookCommand(options.installCommand, dir);
 	}
 	log("building Storybook");
-	await executeShell(options.buildCommand, {
-		cwd: dir,
-		maxBuffer: 16 * 1024 * 1024,
-	});
+	await runStorybookCommand(options.buildCommand, dir);
 	await readFile(join(output, "index.json"));
 	await writeFile(buildMarker, sha);
 	return output;

@@ -1,4 +1,3 @@
-import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
 	chmod,
@@ -11,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { execFileSync, spawnSync } from "../src/clis/process.ts";
 
 // Baseline tag and next version derive from package.json, so a version bump
 // never breaks these tests.

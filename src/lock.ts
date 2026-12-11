@@ -1,9 +1,9 @@
-import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { probeFlock, startLockWrapper } from "./clis/process.js";
 
 // LAPDOG_LOCK moves the default lock file; LAPDOG_LOCK_HELD marks the
 // re-exec'd child so it does not take the lock again (and a Check that runs
@@ -65,9 +65,7 @@ export async function lockAndReExec(
 	const lockPath = prepareLock(options.lock);
 	// The probe doubles as the flock check: held lock or missing binary
 	// both show up as a nonzero/failure result.
-	const probe = spawnSync("flock", ["-n", lockPath, "true"], {
-		stdio: "ignore",
-	});
+	const probe = probeFlock(lockPath);
 	if (probe.error) return; // no flock on PATH; Runs don't wait
 	const queuedAt = probe.status === 0 ? undefined : Date.now();
 	if (queuedAt !== undefined)
@@ -83,16 +81,10 @@ export async function lockAndReExec(
 		'trap "" INT TERM HUP',
 		`exec flock ${shq(lockPath)} ${shq(process.execPath)} ${shq(bin)}${args.map((arg) => ` ${shq(arg)}`).join("")}`,
 	].join("; ");
-	const child = spawn("sh", ["-c", command], {
-		// Own process group, so a signal can reach the whole chain instead
-		// of orphaning the Run while it still holds the lock.
-		detached: true,
-		stdio: "inherit",
-		env: {
-			...process.env,
-			[LOCK_HELD_ENV]: "1",
-			[QUEUED_AT_ENV]: queuedAt?.toString(),
-		},
+	const child = startLockWrapper(command, {
+		...process.env,
+		[LOCK_HELD_ENV]: "1",
+		[QUEUED_AT_ENV]: queuedAt?.toString(),
 	});
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 		process.on(signal, () => {

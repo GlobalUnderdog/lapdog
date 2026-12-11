@@ -1,5 +1,50 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, exec, spawn, spawnSync } from "node:child_process";
 import process from "node:process";
+import { promisify } from "node:util";
+
+// The release script and integration tests drive external tools directly.
+export {
+	type ChildProcess,
+	execFileSync,
+	execSync,
+	spawn,
+	spawnSync,
+} from "node:child_process";
+
+const executeShell = promisify(exec);
+
+export function startCheck(command: string, cwd: string, root: string) {
+	return spawn(command, {
+		shell: true,
+		cwd,
+		env: { ...safeEnv, LAPDOG_ROOT: root },
+		detached: true,
+	});
+}
+
+export function probeFlock(lockPath: string) {
+	return spawnSync("flock", ["-n", lockPath, "true"], { stdio: "ignore" });
+}
+
+export function startLockWrapper(command: string, env: NodeJS.ProcessEnv) {
+	// A separate process group lets signals reach the entire chain.
+	return spawn("sh", ["-c", command], {
+		detached: true,
+		stdio: "inherit",
+		env,
+	});
+}
+
+export function runNodeCli(args: string[]) {
+	return spawnSync(process.execPath, args, { stdio: "inherit" });
+}
+
+export async function runStorybookCommand(
+	command: string,
+	cwd: string,
+): Promise<void> {
+	await executeShell(command, { cwd, maxBuffer: 16 * 1024 * 1024 });
+}
 
 // Noninteractive git and gh: never prompt, fail instead.
 export const safeEnv = {
@@ -119,13 +164,6 @@ export function command(
 			settle(null);
 		});
 	});
-}
-
-export async function git(
-	args: string[],
-	cwd = process.cwd(),
-): Promise<string> {
-	return (await command(["git", ...args], cwd)).stdout.trimEnd();
 }
 
 export function commandStderr(error: unknown): string {
