@@ -160,14 +160,10 @@ request explicitly. Run `lapdog screens --help` for all options.
 
 ```text
 src/
-  index.ts    the Run: preflight, push, execute Checks, post, report
-  cli.ts      argument parsing, --help/--version, exit code 2
-  config.ts   lapdog.yml loading and validation
-  git.ts      git queries, the never-force push
-  github.ts   Commit Status reads and writes through gh
-  checks.ts   one Check's execution: spawn, capture, timeout, kill
-  report.ts   stdout shapes: per-Check lines, failure previews
-  proc.ts     noninteractive git/gh process helpers
+  main.ts    Commander CLI entry point
+  checks/    check configuration, execution, and Commit Status reporting
+  screens/   Storybook capture, comparison, and PR reporting
+  lib/       shared subprocess primitives
 ```
 
 ## Development

@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { LOCK_ENV, resolveLockPath } from "../src/lock.js";
+import { LOCK_ENV, resolveLockPath } from "../src/checks/lock.js";
 
 describe("resolveLockPath", () => {
 	const home = homedir();

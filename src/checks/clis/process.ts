@@ -1,17 +1,5 @@
-import { type ChildProcess, exec, spawn, spawnSync } from "node:child_process";
 import process from "node:process";
-import { promisify } from "node:util";
-
-// The release script and integration tests drive external tools directly.
-export {
-	type ChildProcess,
-	execFileSync,
-	execSync,
-	spawn,
-	spawnSync,
-} from "node:child_process";
-
-const executeShell = promisify(exec);
+import { type ChildProcess, spawn, spawnSync } from "../../lib/clis/process.js";
 
 export function startCheck(command: string, cwd: string, root: string) {
 	return spawn(command, {
@@ -33,17 +21,6 @@ export function startLockWrapper(command: string, env: NodeJS.ProcessEnv) {
 		stdio: "inherit",
 		env,
 	});
-}
-
-export function runNodeCli(args: string[]) {
-	return spawnSync(process.execPath, args, { stdio: "inherit" });
-}
-
-export async function runStorybookCommand(
-	command: string,
-	cwd: string,
-): Promise<void> {
-	await executeShell(command, { cwd, maxBuffer: 16 * 1024 * 1024 });
 }
 
 // Noninteractive git and gh: never prompt, fail instead.

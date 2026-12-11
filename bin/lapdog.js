@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import("../dist/index.js")
+import("../dist/main.js")
 	.then(({ main }) => main())
 	.catch((error) => {
 		console.error(error instanceof Error ? error.message : String(error));

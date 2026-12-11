@@ -37,8 +37,8 @@
 					"level": "error",
 					"options": {
 						"paths": {
-							"child_process": "Put subprocess calls in src/clis and export a named operation so unit tests can mock it without launching an external binary.",
-							"node:child_process": "Put subprocess calls in src/clis and export a named operation so unit tests can mock it without launching an external binary."
+							"child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters.",
+							"node:child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters."
 						}
 					}
 				}
@@ -54,11 +54,117 @@
 	},
 	"overrides": [
 		{
-			"includes": ["src/clis/**"],
+			"includes": ["src/lib/**"],
 			"linter": {
 				"rules": {
 					"style": {
-						"noRestrictedImports": "off"
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters.",
+									"node:child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters."
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/main",
+											"**/main.*",
+											"**/checks",
+											"**/checks/**",
+											"**/screens",
+											"**/screens/**"
+										],
+										"message": "Keep command modules independent. Put shared code in src/lib."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/screens/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters.",
+									"node:child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters."
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/main",
+											"**/main.*",
+											"**/checks",
+											"**/checks/**"
+										],
+										"message": "Keep command modules independent. Put shared code in src/lib."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/checks/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters.",
+									"node:child_process": "Import subprocess primitives from src/lib/clis and keep named operations in the subcommand adapters."
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/main",
+											"**/main.*",
+											"**/screens",
+											"**/screens/**"
+										],
+										"message": "Keep command modules independent. Put shared code in src/lib."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/lib/clis/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"**/main",
+											"**/main.*",
+											"**/checks",
+											"**/checks/**",
+											"**/screens",
+											"**/screens/**"
+										],
+										"message": "Keep command modules independent. Put shared code in src/lib."
+									}
+								]
+							}
+						}
 					}
 				}
 			}

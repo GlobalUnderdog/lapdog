@@ -6,7 +6,7 @@ import { join } from "node:path";
 // Opt in with LAPDOG_E2E=1 (`pnpm test:e2e`). Needs a gh login (or
 // GH_TOKEN) that can push branches and write statuses to the repo.
 import { afterAll, describe, expect, test } from "vitest";
-import { execFileSync, spawn, spawnSync } from "../src/clis/process.ts";
+import { execFileSync, spawn, spawnSync } from "../src/lib/clis/process.ts";
 
 const BIN = join(process.cwd(), "bin/lapdog.js");
 // Seconds before the `slow` Check is killed. Short, because the test only

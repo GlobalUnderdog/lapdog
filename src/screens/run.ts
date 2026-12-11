@@ -3,16 +3,14 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Command } from "commander";
-import { chromium } from "playwright";
-import * as git from "../clis/git.js";
-import { runNodeCli } from "../clis/process.js";
 import {
 	buildStorybook,
 	captureStories,
 	manifestSchema,
 	renderSentinel,
 } from "./capture.js";
+import * as git from "./clis/git.js";
+import { runNodeCli } from "./clis/process.js";
 import { compareStories, type StoryResult } from "./compare.js";
 import { touchesUi } from "./paths.js";
 import {
@@ -61,73 +59,25 @@ function repositoryPath(path: string): string {
 	return relative;
 }
 
-export async function runScreens(args: string[]) {
-	const options = new Command()
-		.name("lapdog screens")
-		.description(
-			"Compare Storybook screenshots and report changes on a pull request",
-		)
-		.option("--head <ref>", "commit to compare", "HEAD")
-		.option(
-			"--base <ref>",
-			"base commit (default: merge-base with origin/main)",
-		)
-		.option(
-			"--storybook-config <path>",
-			"tracked Storybook config file or directory",
-			".storybook",
-		)
-		.option(
-			"--storybook-output <dir>",
-			"static Storybook build directory",
-			"storybook-static",
-		)
-		.option(
-			"--install-command <command>",
-			"dependency install command (empty to skip)",
-			"npm ci",
-		)
-		.option(
-			"--build-command <command>",
-			"Storybook build command",
-			"npm run build-storybook",
-		)
-		.option(
-			"--story-selector <selector>",
-			"element to screenshot in each story",
-			"#storybook-root",
-		)
-		.option(
-			"--watch <paths...>",
-			"capture only when these files or directory prefixes change",
-			[],
-		)
-		.option("--install-browser", "install Chromium and exit")
-		.option(
-			"--with-deps",
-			"install Chromium and its operating system dependencies",
-		)
-		.option("--pr <number>", "PR number (default: open PR for this branch)")
-		.option("--dry-run", "write the report locally")
-		.option("--no-cache", "re-capture both sides")
-		.option("--out <dir>", "where to write the report and images")
-		.parse(args, { from: "user" })
-		.opts<{
-			storybookConfig: string;
-			storybookOutput: string;
-			installCommand: string;
-			buildCommand: string;
-			storySelector: string;
-			watch: string[];
-			installBrowser?: boolean;
-			withDeps?: boolean;
-			head: string;
-			base?: string;
-			pr?: string;
-			dryRun?: boolean;
-			cache: boolean;
-			out?: string;
-		}>();
+export type Options = {
+	storybookConfig: string;
+	storybookOutput: string;
+	installCommand: string;
+	buildCommand: string;
+	storySelector: string;
+	watch: string[];
+	installBrowser?: boolean;
+	withDeps?: boolean;
+	head: string;
+	base?: string;
+	pr?: string;
+	dryRun?: boolean;
+	cache: boolean;
+	out?: string;
+};
+
+export async function runScreens(options: Options) {
+	const { chromium } = await import("playwright");
 
 	if (options.installBrowser || options.withDeps) {
 		const cli = fileURLToPath(

@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import dedent from "dedent";
 import { describe, expect, test } from "vitest";
-import { execFileSync, spawn, spawnSync } from "../src/clis/process.ts";
-import { resolveGitDir } from "../src/index.ts";
+import { resolveGitDir } from "../src/checks/clis/git.ts";
+import { execFileSync, spawn, spawnSync } from "../src/lib/clis/process.ts";
 
 const BIN = join(process.cwd(), "bin/lapdog.js");
 const REAL_GIT = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
@@ -269,22 +269,16 @@ describe("lapdog CLI contract", () => {
 
 	test("returns exit 2 and exact errors for argument failures", () => {
 		for (const [args, message] of [
-			[
-				["--forse"],
-				"error: unknown option --forse; valid options: --force, --only, --no-push, --jobs, --lock, --no-lock, --help, --version",
-			],
+			[["--forse"], "error: unknown option '--forse'\n(Did you mean --force?)"],
 			[
 				["unit"],
-				'error: unexpected argument "unit"; lapdog checks takes no positional arguments',
+				"error: too many arguments for 'checks'. Expected 0 arguments but got 1: unit.",
 			],
 			[
 				["--jobs", "0"],
 				'error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4',
 			],
-			[
-				["--lock"],
-				"error: --lock needs a file path, e.g. --lock /tmp/lapdog.lock",
-			],
+			[["--lock"], "error: option '--lock <path>' argument missing"],
 			[
 				["--lock", "/tmp/a.lock", "--no-lock"],
 				"error: use --no-lock or --lock, not both",
@@ -826,7 +820,7 @@ exec ${REAL_GIT} "$@"
 		const result = runCli(repo, ["unit"]);
 		expect(result.status).toBe(2);
 		expect(result.stderr.trim()).toBe(
-			'error: unexpected argument "unit"; lapdog checks takes no positional arguments',
+			"error: too many arguments for 'checks'. Expected 0 arguments but got 1: unit.",
 		);
 	});
 
@@ -940,14 +934,14 @@ exec ${REAL_GIT} "$@"
 				},
 			},
 			{
-				label: "the = form is an unknown option, not a value",
-				args: ["--only=a=b"],
+				label: "the equals form selects the named Check",
+				args: ["checks", "--only=unit"],
 				assert: ({ result, label, posts }) => {
-					expect(result.status, label).toBe(2);
-					expect(result.stderr.trim(), label).toBe(
-						"error: unknown option --only=a=b; valid options: --force, --only, --no-push, --jobs, --lock, --no-lock, --help, --version",
-					);
-					expect(posts, label).toBe("");
+					expect(result.status, label).toBe(0);
+					expect(result.stdout, label).toContain("unit  passed");
+					expect(posts, label).toContain("context=lapdog/unit");
+					expect(posts, label).not.toContain("lapdog/lint");
+					expect(posts, label).not.toContain("lapdog/other");
 				},
 			},
 		];

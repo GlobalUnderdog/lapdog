@@ -48,10 +48,10 @@ function shq(value: string): string {
 // proceeds without a lock) when locking is off, when this process is
 // already the re-exec'd child, or when no flock is on PATH (macOS,
 // Windows). Exits the process with the child's exit code otherwise.
-export async function lockAndReExec(
-	args: string[],
-	options: { lock?: string; noLock?: boolean },
-): Promise<void> {
+export async function lockAndReExec(options: {
+	lock?: string;
+	noLock?: boolean;
+}): Promise<void> {
 	if (options.noLock) return;
 	if (process.env[LOCK_HELD_ENV]) {
 		const queuedAt = Number(process.env[QUEUED_AT_ENV]);
@@ -72,14 +72,17 @@ export async function lockAndReExec(
 		console.error(
 			`Another lapdog Run holds ${lockPath}. Your Run is queued and will start when the lock is available. (--no-lock skips the wait)`,
 		);
-	const bin = fileURLToPath(new URL("../bin/lapdog.js", import.meta.url));
+	const bin = fileURLToPath(new URL("../../bin/lapdog.js", import.meta.url));
 	// The wrapper ignores the Run's signals before exec, and ignored
 	// dispositions survive exec, so flock outlives a forwarded signal and
 	// keeps reaping the Run; the Run's own handlers (installed fresh in the
 	// child) still receive it and honor the 130 contract.
 	const command = [
 		'trap "" INT TERM HUP',
-		`exec flock ${shq(lockPath)} ${shq(process.execPath)} ${shq(bin)}${args.map((arg) => ` ${shq(arg)}`).join("")}`,
+		`exec flock ${shq(lockPath)} ${shq(process.execPath)} ${shq(bin)}${process.argv
+			.slice(2)
+			.map((arg) => ` ${shq(arg)}`)
+			.join("")}`,
 	].join("; ");
 	const child = startLockWrapper(command, {
 		...process.env,

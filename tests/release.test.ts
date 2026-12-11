@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { execFileSync, spawnSync } from "../src/clis/process.ts";
+import { execFileSync, spawnSync } from "../src/lib/clis/process.ts";
 
 // Baseline tag and next version derive from package.json, so a version bump
 // never breaks these tests.
@@ -101,7 +101,7 @@ describe("release flow", () => {
 				cwd: repo.root,
 				encoding: "utf8",
 			}),
-		).toContain("dist/index.js");
+		).toContain("dist/main.js");
 		const parents = git(
 			["show", "-s", "--format=%P", release],
 			repo.root,

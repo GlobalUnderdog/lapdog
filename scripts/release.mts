@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
-import { execFileSync, execSync, spawnSync } from "../src/clis/process.ts";
+import { execFileSync, execSync, spawnSync } from "../src/lib/clis/process.ts";
 
 export interface ReleaseConfig {
 	buildCommand: string | undefined;

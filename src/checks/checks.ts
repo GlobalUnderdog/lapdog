@@ -2,8 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import type { ChildProcess } from "../lib/clis/process.js";
 import { extractTree } from "./clis/git.js";
-import { type ChildProcess, startCheck } from "./clis/process.js";
+import { startCheck } from "./clis/process.js";
 import type { Check } from "./config.js";
 
 export type Result = {

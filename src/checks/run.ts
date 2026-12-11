@@ -8,7 +8,6 @@ import {
 	runCheck,
 	terminateRunningChecks,
 } from "./checks.js";
-import { type Options, parseArgs, ROOT_HELP, validateOnly } from "./cli.js";
 import { checkAuth, checkCommit } from "./clis/gh.js";
 import * as git from "./clis/git.js";
 import {
@@ -176,7 +175,7 @@ function installSignalHandlers(state: RunState) {
 		state.stop.abort();
 		const deadline = Date.now() + SHUTDOWN_BUDGET_MS;
 		setTimeout(exit, SHUTDOWN_BUDGET_MS).unref();
-		if (state.phase === "posting") return; // main() exits 130 after posting
+		if (state.phase === "posting") return; // runChecks() exits 130 after posting
 		state.stopScheduling?.();
 		const completed = new Map(state.results);
 		void (async () => {
@@ -263,29 +262,37 @@ function runScheduled(
 	});
 }
 
-export async function main() {
-	const argv = process.argv.slice(2);
-	const [command, ...args] = argv;
-	if (command === "screens") {
-		const { runScreens } = await import("./screens/main.js");
-		await runScreens(args);
-		return;
+type Options = {
+	force: boolean;
+	noPush: boolean;
+	jobs?: number;
+	lock?: string;
+	noLock: boolean;
+	only?: string[];
+};
+// --only names cannot be validated at parse time: the valid names come from
+// lapdog.yml, which preflight loads. Same exit-2 shape as parse errors, so
+// nothing is pushed, run, or posted when a name is unknown.
+function validateOnly(options: Options, checks: Check[]): void {
+	if (!options.only) return;
+	const names = checks.map((check) => check.name);
+	for (const name of options.only) {
+		if (names.includes(name)) continue;
+		console.error(
+			`error: unknown Check "${name}" for --only; Checks: ${names.join(", ")}`,
+		);
+		process.exitCode = 2;
+		throw new Error("ARGUMENT_ERROR");
 	}
-	if (command === "--help" || command === "-h") {
-		process.stdout.write(ROOT_HELP);
-		return;
-	}
-	await runChecks(command === "checks" ? args : argv);
 }
 
-async function runChecks(args: string[]) {
+export async function runChecks(options: Options) {
 	let state: RunState | undefined;
 	try {
-		const options = parseArgs(args);
 		// One Run at a time: the lock wraps the whole Run, from the Clean
 		// Tree check to the last status post. When this call takes the lock,
 		// it re-execs the CLI under flock and never returns here.
-		await lockAndReExec(args, options);
+		await lockAndReExec(options);
 		const stopEarlySignals = installEarlySignalHandlers();
 		const info = await preflight(options);
 		validateOnly(options, info.checks);
@@ -389,6 +396,3 @@ async function runChecks(args: string[]) {
 		}
 	}
 }
-
-export { runCheck } from "./checks.js";
-export { resolveGitDir } from "./git.js";

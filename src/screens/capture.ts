@@ -5,9 +5,9 @@ import type { Browser } from "playwright";
 import sirv from "sirv";
 import { z } from "zod";
 
-import { addDetachedWorktree, checkoutDetached } from "../clis/git.js";
+import { addDetachedWorktree, checkoutDetached } from "./clis/git.js";
 
-import { runStorybookCommand } from "../clis/process.js";
+import { runStorybookCommand } from "./clis/process.js";
 export type StorybookOptions = {
 	config: string;
 	output: string;
