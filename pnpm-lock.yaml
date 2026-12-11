@@ -8,6 +8,15 @@ importers:
 
   .:
     dependencies:
+      '@orpc/client':
+        specifier: ^1.17.3
+        version: 1.17.3
+      '@orpc/contract':
+        specifier: ^1.17.3
+        version: 1.17.3
+      '@orpc/openapi-client':
+        specifier: ^1.17.3
+        version: 1.17.3
       commander:
         specifier: ^15.1.0
         version: 15.1.0
@@ -154,6 +163,32 @@ packages:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
 
+  '@orpc/client@1.17.3':
+    resolution: {integrity: sha512-6vGRv0f+fXoSxOg0vDtHcYzpHJKgifHN0ftwKx47FY6xxfWbMJBYj9EUJ2dYWI6FAbLIzvLZ8G/8MDawJ0Usiw==}
+
+  '@orpc/contract@1.17.3':
+    resolution: {integrity: sha512-NVahBy1pnzJLSr+ZMh4kkgUvzr2mtYnxO2pN/nyB4bVhb5t07EoxUfKK3mVZhCRhs2Z4ZcUtUCl7b/nYSHG+mA==}
+
+  '@orpc/openapi-client@1.17.3':
+    resolution: {integrity: sha512-7ht9SPP1RglLyJ7hV3YJES66k9LypaGCsng+UiXTQm4k2fuiH/YVW+qnyIwcMt+S0PRV71cd62AdQpVVxpmOFw==}
+
+  '@orpc/shared@1.17.3':
+    resolution: {integrity: sha512-vwWARrgFyaNkSNUfQL14np3GSMlfeaecbPsKhPo8diDfGo04aSuuznJeKGzim3w9FL0lS1cRjTsyO9KwlLJ6Kw==}
+    peerDependencies:
+      '@opentelemetry/api': '>=1.9.0'
+    peerDependenciesMeta:
+      '@opentelemetry/api':
+        optional: true
+
+  '@orpc/standard-server-fetch@1.17.3':
+    resolution: {integrity: sha512-WyA/FQIuHZKh3rAb0Vsy/xc12KTjmo7H63F+dwNyfrMEM6byWEfHm9Yh/w2ynOFP8GRnfUQrIKv5oKMWMJpvTA==}
+
+  '@orpc/standard-server-peer@1.17.3':
+    resolution: {integrity: sha512-Co7fI7XaOdZqcAAlbpPfMxiyWr7qRXY0wS/3bKZqi752R3IHpAjzqR0lo1ueOX8BGRgeFSnr8BUexJ9jw6VvZA==}
+
+  '@orpc/standard-server@1.17.3':
+    resolution: {integrity: sha512-Tsi2+q0wliCRsZbwIlUjXkd9emscNisYESgXq7MNDHpni1NJLMMHFL+1HdIV3/EC1v6bMm3fG68GyWKzETi5TQ==}
+
   '@oxc-project/types@0.156.0':
     resolution: {integrity: sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw==}
 
@@ -257,6 +292,9 @@ packages:
 
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
+  '@standard-schema/spec@1.1.0':
+    resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
   '@tybys/wasm-util@0.10.5':
     resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
@@ -437,6 +475,9 @@ packages:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
     engines: {node: '>=12.20.0'}
 
+  openapi-types@12.1.3:
+    resolution: {integrity: sha512-N4YtSYJqghVu4iek2ZUvcN/0aqH1kRDuNqzcycDxhOUpg7GdvLa2F3DgS6yBNhInhv2r/6I0Flkn7CqL8+nIcw==}
+
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
 
@@ -466,6 +507,10 @@ packages:
     resolution: {integrity: sha512-RVHEU9/Pp1Fnjr/MpAJsZoADukCKhfIi15OunEYiGktIkYLkPVvC1sioWolGDS7XByMTx9m/IGbro0Js13zhnQ==}
     engines: {node: ^10 || ^12 || >=14}
 
+  radash@12.1.1:
+    resolution: {integrity: sha512-h36JMxKRqrAxVD8201FrCpyeNuUY9Y5zZwujr20fFO77tpUtGa6EZzfKw/3WaiBX95fq7+MpsuMLNdSnORAwSA==}
+    engines: {node: '>=14.18.0'}
+
   rolldown@1.2.19:
     resolution: {integrity: sha512-QIiV1J9d0pzN4jeeTH4sjPy0AZ6cAy2cG0ExeoE1+U8Rvj+hR3gYkokx0YbeUNGlZqiQJJ2utcETe0oKXwzsuA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -486,6 +531,10 @@ packages:
     resolution: {integrity: sha512-UOtaksJ3SK3KLHba2i9I27fvuZNfBlImDP5wKsCOxCDMRDNxlipCe8rmnUAaDpqlQ93upnA0SzF2pjWhttozSA==}
     engines: {node: '>=16.20.0'}
 
+  tagged-tag@1.0.0:
+    resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
+    engines: {node: '>=20'}
+
   tinybench@6.2.4:
     resolution: {integrity: sha512-SQ52jEncXxbMCzJuY2A/jGIbbAu6NYsBWW7grz2pNE+EnzQdoGaoBfpk4qC/opE7qiUcGmGgaGIz5EoHdS1O9w==}
     engines: {node: '>=20.0.0'}
@@ -504,6 +553,10 @@ packages:
 
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
+
+  type-fest@5.10.0:
+    resolution: {integrity: sha512-NoSdpq/WEiAg5sjmBkmV/hfxv6HJH4NqPNrqjtSO5CwRmpsDfaf4begxW34KdJykH/l1yHtwBWQkCRdoXO8mPA==}
+    engines: {node: '>=20'}
 
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
@@ -687,6 +740,58 @@ snapshots:
       '@tybys/wasm-util': 0.10.5
     optional: true
 
+  '@orpc/client@1.17.3':
+    dependencies:
+      '@orpc/shared': 1.17.3
+      '@orpc/standard-server': 1.17.3
+      '@orpc/standard-server-fetch': 1.17.3
+      '@orpc/standard-server-peer': 1.17.3
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+
+  '@orpc/contract@1.17.3':
+    dependencies:
+      '@orpc/client': 1.17.3
+      '@orpc/shared': 1.17.3
+      '@standard-schema/spec': 1.1.0
+      openapi-types: 12.1.3
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+
+  '@orpc/openapi-client@1.17.3':
+    dependencies:
+      '@orpc/client': 1.17.3
+      '@orpc/contract': 1.17.3
+      '@orpc/shared': 1.17.3
+      '@orpc/standard-server': 1.17.3
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+
+  '@orpc/shared@1.17.3':
+    dependencies:
+      radash: 12.1.1
+      type-fest: 5.10.0
+
+  '@orpc/standard-server-fetch@1.17.3':
+    dependencies:
+      '@orpc/shared': 1.17.3
+      '@orpc/standard-server': 1.17.3
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+
+  '@orpc/standard-server-peer@1.17.3':
+    dependencies:
+      '@orpc/shared': 1.17.3
+      '@orpc/standard-server': 1.17.3
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+
+  '@orpc/standard-server@1.17.3':
+    dependencies:
+      '@orpc/shared': 1.17.3
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+
   '@oxc-project/types@0.156.0': {}
 
   '@polka/url@1.0.0-next.29': {}
@@ -744,6 +849,8 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
+
+  '@standard-schema/spec@1.1.0': {}
 
   '@tybys/wasm-util@0.10.5':
     dependencies:
@@ -874,6 +981,8 @@ snapshots:
 
   obug@3.0.0: {}
 
+  openapi-types@12.1.3: {}
+
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
@@ -895,6 +1004,8 @@ snapshots:
       nanoid: 3.3.20
       picocolors: 1.1.1
       source-map-js: 1.2.4
+
+  radash@12.1.1: {}
 
   rolldown@1.2.19:
     dependencies:
@@ -930,6 +1041,8 @@ snapshots:
 
   string-argv@0.4.0: {}
 
+  tagged-tag@1.0.0: {}
+
   tinybench@6.2.4: {}
 
   tinyexec@1.3.1: {}
@@ -943,6 +1056,10 @@ snapshots:
 
   tslib@2.9.1:
     optional: true
+
+  type-fest@5.10.0:
+    dependencies:
+      tagged-tag: 1.0.0
 
   typescript@5.9.3: {}
 

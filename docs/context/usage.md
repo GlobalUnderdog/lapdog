@@ -78,7 +78,7 @@ error: lapdog.yml: checks must be a list; see usage.md for the list form
 
 - **stdout:** one line per Check — passed, failed, skipped, or blocked — a preview of each failed Check's output, and a totals line. The line shapes are stable: new fields may be added, and existing ones are never renamed or removed.
 - **stderr:** progress (`pushing…`, `running unit…`) and errors.
-- **Logs:** every Check's full output is saved to `.git/lapdog/logs/<sha>/<check>.log`. It stays on the Author's machine and is never committed.
+- **Logs:** every Check's full output is saved to `.git/lapdog/logs/<sha>/<check>.log` and is never committed. When logged in (`lapdog auth login`), `lapdog checks` also uploads the Run and its logs (kept for 30 days, up to 10 MB per log) unless `--no-upload` is passed.
 
 The Runner never prompts. If `git push` would ask for credentials, it fails at once with an error instead.
 
@@ -243,23 +243,26 @@ See the [Run rules](run-rules.md) for the order in which selection, skips, depen
 
 Each error is one line naming what failed, followed by the command that fixes it. Nothing is pushed, run, or posted when the Runner refuses to start.
 
-| Situation                           | Error                                                                                                        | Exit |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---- |
-| Not a Clean Tree                    | `error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then lapdog checks`    | 1    |
-| On the default branch               | `error: on default branch main; run git switch -c <branch>, then lapdog checks`                              | 1    |
-| Push rejected                       | `error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then lapdog checks` | 1    |
-| Push needs credentials              | `error: push to origin needs credentials; run gh auth setup-git, then lapdog checks`                         | 1    |
-| `--no-push`, commit not on GitHub   | `error: 3f9c2ab is not on GitHub; run lapdog checks without --no-push`                                       | 1    |
-| No GitHub token                     | `error: no GitHub token; run gh auth login, then lapdog checks`                                              | 1    |
-| Invalid `lapdog.yml`                | `error: lapdog.yml is invalid`<br>`checks[0].command: has no command; add one, e.g. command: pnpm test`      | 1    |
-| `lapdog.yml` in the v0.1.0 map form | `error: lapdog.yml: checks must be a list; see usage.md for the list form`                                   | 1    |
-| Unknown option                      | `error: unknown option '--forse'`                                                                            | 2    |
-| Unknown `--only` name               | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`                 | 2    |
-| Invalid `--jobs` value              | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                              | 2    |
-| `--lock` without a path             | `error: option '--lock <path>' argument missing`                                                             | 2    |
-| `--lock` with `--no-lock`           | `error: use --no-lock or --lock, not both`                                                                   | 2    |
-| Lock folder not writable            | `error: cannot create the folder for the lock file <path>; set --lock or LAPDOG_LOCK to a writable path`     | 1    |
-| Extra argument                      | `error: too many arguments for 'checks'. Expected 0 arguments but got 1: unit.`                              | 2    |
+| Situation                           | Error                                                                                                        | Exit      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------- |
+| Not a Clean Tree                    | `error: 2 uncommitted changes (src/login.ts, notes.txt); run git commit or git stash, then lapdog checks`    | 1         |
+| On the default branch               | `error: on default branch main; run git switch -c <branch>, then lapdog checks`                              | 1         |
+| Push rejected                       | `error: push of feature/login rejected, origin has newer commits; run git pull --rebase, then lapdog checks` | 1         |
+| Push needs credentials              | `error: push to origin needs credentials; run gh auth setup-git, then lapdog checks`                         | 1         |
+| `--no-push`, commit not on GitHub   | `error: 3f9c2ab is not on GitHub; run lapdog checks without --no-push`                                       | 1         |
+| No GitHub token                     | `error: no GitHub token; run gh auth login, then lapdog checks`                                              | 1         |
+| Invalid `lapdog.yml`                | `error: lapdog.yml is invalid`<br>`checks[0].command: has no command; add one, e.g. command: pnpm test`      | 1         |
+| `lapdog.yml` in the v0.1.0 map form | `error: lapdog.yml: checks must be a list; see usage.md for the list form`                                   | 1         |
+| Unknown option                      | `error: unknown option '--forse'`                                                                            | 2         |
+| Unknown `--only` name               | `error: unknown Check "verfy" for --only; Checks: lint, audit, verify, build, browser-smoke`                 | 2         |
+| Invalid `--jobs` value              | `error: invalid value "0" for --jobs; use a positive integer, such as --jobs 4`                              | 2         |
+| `--lock` without a path             | `error: option '--lock <path>' argument missing`                                                             | 2         |
+| `--lock` with `--no-lock`           | `error: use --no-lock or --lock, not both`                                                                   | 2         |
+| Lock folder not writable            | `error: cannot create the folder for the lock file <path>; set --lock or LAPDOG_LOCK to a writable path`     | 1         |
+| Extra argument                      | `error: too many arguments for 'checks'. Expected 0 arguments but got 1: unit.`                              | 2         |
+| Upload login expired (401)          | `warning: lapdog login expired; run lapdog auth login to upload logs` (stderr)                               | unchanged |
+| Upload failed                       | `warning: could not upload logs (<reason>); they are in .git/lapdog/logs/<sha7>/` (stderr)                   | unchanged |
+| One or more log PUTs failed         | `warning: could not upload logs for <checks>; they are in .git/lapdog/logs/<sha7>/` (stderr)                 | unchanged |
 
 The Runner never force-pushes. A rejected push is the Author's to resolve.
 
@@ -300,6 +303,7 @@ Options:
                    comma-separated; the rest keep their Commit Statuses
                    from earlier Runs
   --no-push        don't push; HEAD must already be on GitHub (default: push)
+  --no-upload      don't upload the Run and logs when logged in
   -j, --jobs <N>   run up to N Checks at once (default: the jobs value in
                    lapdog.yml, or all Checks at once)
   --lock <path>    take this lock file so only one Run happens at a time;

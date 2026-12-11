@@ -1,6 +1,8 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import dedent from "dedent";
@@ -2125,5 +2127,144 @@ exec ${REAL_GIT} "$@"
 				join(gitDir, "lapdog", "logs", root.sha.slice(0, 7), "unit.log"),
 			),
 		).toBe(true);
+	});
+
+	test("uploads Run and logs to LAPDOG_API_URL when logged in, and skips with --no-upload", async () => {
+		const repo = await makeRepo(
+			'checks:\n  - name: lint\n    command: "echo lint-output"\n  - name: unit\n    command: "echo unit-output"\n',
+		);
+		// Give origin a GitHub-style slug while still pushing to the local bare repo.
+		git(
+			[
+				"config",
+				`url.${repo.remote}.insteadOf`,
+				"https://github.com/acme/web.git",
+			],
+			repo.dir,
+		);
+		git(
+			["remote", "set-url", "origin", "https://github.com/acme/web.git"],
+			repo.dir,
+		);
+
+		let createBody: unknown = null;
+		let createAuth: string | undefined;
+		let finalizeCalled = false;
+		const putBodies = new Map<string, string>();
+		const putAuthHeaders = new Map<string, string | undefined>();
+		let totalRequests = 0;
+
+		const server = createServer((req, res) => {
+			totalRequests += 1;
+			const chunks: Buffer[] = [];
+			req.on("data", (chunk: Buffer) => chunks.push(chunk));
+			req.on("end", () => {
+				const body = Buffer.concat(chunks).toString("utf8");
+				const url = req.url ?? "";
+				const port = (server.address() as AddressInfo).port;
+				const baseUrl = `http://127.0.0.1:${port}`;
+
+				if (req.method === "POST" && url === "/api/v1/runs") {
+					createAuth = req.headers.authorization;
+					createBody = JSON.parse(body);
+					res.writeHead(200, { "Content-Type": "application/json" });
+					res.end(
+						JSON.stringify({
+							id: "run_e2e_1",
+							url: `${baseUrl}/checks/run_e2e_1`,
+							uploads: [
+								{ check: "lint", uploadUrl: `${baseUrl}/blob/lint.log` },
+								{ check: "unit", uploadUrl: `${baseUrl}/blob/unit.log` },
+							],
+						}),
+					);
+					return;
+				}
+				if (req.method === "PUT" && url.startsWith("/blob/")) {
+					const name = url.replace("/blob/", "");
+					putBodies.set(name, body);
+					putAuthHeaders.set(name, req.headers.authorization);
+					res.writeHead(200);
+					res.end();
+					return;
+				}
+				if (
+					req.method === "POST" &&
+					url === "/api/v1/runs/run_e2e_1/finalize"
+				) {
+					finalizeCalled = true;
+					res.writeHead(200, { "Content-Type": "application/json" });
+					res.end(JSON.stringify({ missing: [] }));
+					return;
+				}
+				res.writeHead(404);
+				res.end();
+			});
+		});
+
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		const port = (server.address() as AddressInfo).port;
+		const apiUrl = `http://127.0.0.1:${port}`;
+
+		const runAsync = (args: string[], env: NodeJS.ProcessEnv) =>
+			new Promise<{ status: number | null; stdout: string; stderr: string }>(
+				(resolve, reject) => {
+					const child = spawn(process.execPath, [BIN, "checks", ...args], {
+						cwd: repo.dir,
+						env: {
+							...process.env,
+							PATH: `${repo.fakeBin}:${process.env.PATH}`,
+							LAPDOG_LOCK: repo.lock,
+							...env,
+						},
+					});
+					let stdout = "";
+					let stderr = "";
+					child.stdout.on("data", (d: Buffer) => {
+						stdout += d.toString("utf8");
+					});
+					child.stderr.on("data", (d: Buffer) => {
+						stderr += d.toString("utf8");
+					});
+					child.on("error", reject);
+					child.on("close", (status) => resolve({ status, stdout, stderr }));
+				},
+			);
+
+		try {
+			const res = await runAsync([], {
+				LAPDOG_API_URL: apiUrl,
+				LAPDOG_TOKEN: "e2e_test_token",
+			});
+			expect(res.status).toBe(0);
+			expect(res.stdout).toContain(
+				`uploaded 2 logs: ${apiUrl}/checks/run_e2e_1`,
+			);
+			expect(createAuth).toBe("Bearer e2e_test_token");
+			expect(createBody).toMatchObject({
+				repo: "acme/web",
+				sha: repo.sha,
+				branch: "feature/login",
+			});
+			expect(putBodies.get("lint.log")).toContain("lint-output");
+			expect(putBodies.get("unit.log")).toContain("unit-output");
+			expect(putAuthHeaders.get("lint.log")).toBeUndefined();
+			expect(putAuthHeaders.get("unit.log")).toBeUndefined();
+			expect(finalizeCalled).toBe(true);
+
+			// --no-upload skips all cloud requests
+			const beforeCount = totalRequests;
+			const noUploadRes = await runAsync(["--force", "--no-upload"], {
+				LAPDOG_API_URL: apiUrl,
+				LAPDOG_TOKEN: "e2e_test_token",
+			});
+			expect(noUploadRes.status).toBe(0);
+			expect(totalRequests).toBe(beforeCount);
+			expect(noUploadRes.stdout).not.toContain("uploaded ");
+		} finally {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
 	});
 });

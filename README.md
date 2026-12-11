@@ -115,7 +115,7 @@ A Check whose dependency failed, timed out, or was itself blocked doesn't run: i
 Key design choices, one line each:
 
 - **Your `gh` token, no shared secret.** Statuses post through the Commit Statuses API with the login you already have; no GitHub App private key to distribute.
-- **Logs stay local.** Reviewers see pass/fail per check; full output lives in `.git/lapdog/logs/`. A Commit Status only carries 140 characters.
+- **Logs stay local, with optional cloud upload.** Full output always lives in `.git/lapdog/logs/`. When logged in with `lapdog auth login`, `lapdog checks` also uploads the Run and logs (kept for 30 days) unless `--no-upload` is passed.
 - **Never force-pushes.** A rejected push is the Author's to resolve; nothing runs, nothing is posted.
 - **Idempotent.** A Check is skipped only when its latest `lapdog/<check>` status on the exact SHA is `success`; a pass that a later run replaced with a failure doesn't count, other tools' statuses are ignored, and `--force` re-runs everything.
 - **Dependency-aware.** `depends_on` orders Checks; a failed dependency blocks its dependents (`blocked  depends on <names>`), and a Check that must run reruns its dependencies even if they already passed.

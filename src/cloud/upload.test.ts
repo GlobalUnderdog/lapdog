@@ -1,0 +1,362 @@
+import { describe, expect, test, vi } from "vitest";
+import type { FetchLike } from "../auth/client.js";
+import { prepareLogForUpload, uploadRun } from "./upload.js";
+
+const SHA = "a".repeat(40);
+const SHA7 = SHA.slice(0, 7);
+
+function jsonResponse(body: unknown, status = 200): Response {
+	return new Response(JSON.stringify(body), {
+		status,
+		headers: { "Content-Type": "application/json" },
+	});
+}
+
+describe("prepareLogForUpload", () => {
+	test("returns bytes unchanged when within limit", () => {
+		const content = "line 1\nline 2\n";
+		const result = prepareLogForUpload(
+			content,
+			`.git/lapdog/logs/${SHA7}/unit.log`,
+			1024,
+		);
+		expect(new TextDecoder().decode(result)).toBe(content);
+	});
+
+	test("keeps the last maxBytes and prepends exact marker line when over limit", () => {
+		const localPath = `.git/lapdog/logs/${SHA7}/unit.log`;
+		const content = `${"a".repeat(200)}TAIL_MARKER_END\n`;
+		const maxBytes = 140;
+
+		const result = prepareLogForUpload(content, localPath, maxBytes);
+		expect(result.byteLength).toBeLessThanOrEqual(maxBytes);
+
+		const text = new TextDecoder().decode(result);
+		const firstNewline = text.indexOf("\n");
+		expect(firstNewline).toBeGreaterThan(0);
+
+		const header = text.slice(0, firstNewline);
+		const body = text.slice(firstNewline + 1);
+		const match =
+			/^lapdog: first (\d+) bytes not uploaded; full log in (.+)$/.exec(header);
+		expect(match).not.toBeNull();
+		expect(match?.[2]).toBe(localPath);
+
+		const omitted = Number(match?.[1]);
+		const originalBytes = new TextEncoder().encode(content);
+		const expectedTail = new TextDecoder().decode(
+			originalBytes.subarray(omitted),
+		);
+		expect(body).toBe(expectedTail);
+		expect(body.endsWith("TAIL_MARKER_END\n")).toBe(true);
+	});
+});
+
+describe("uploadRun", () => {
+	const baseParams = {
+		repo: "acme/web",
+		sha: SHA,
+		branch: "fix-login",
+		posts: [
+			{
+				context: "lapdog/lint",
+				state: "success" as const,
+				description: "passed in 4s",
+			},
+			{
+				context: "lapdog/unit",
+				state: "failure" as const,
+				description: "failed in 7s (exit 1)",
+			},
+			{
+				context: "lapdog/build",
+				state: "failure" as const,
+				description: "not run; depends on unit",
+			},
+		],
+		logs: [
+			{ check: { name: "lint" }, log: "lint ok\n" },
+			{ check: { name: "unit" }, log: "FAIL test\n" },
+		],
+	};
+
+	test("sends nothing when there is no token", async () => {
+		const fetchImpl = vi.fn<FetchLike>();
+		const stdout = vi.fn();
+		const stderr = vi.fn();
+
+		await uploadRun(baseParams, {
+			apiUrl: "https://cloud.test",
+			resolveToken: async () => null,
+			fetchImpl,
+			stdout,
+			stderr,
+		});
+
+		expect(fetchImpl).not.toHaveBeenCalled();
+		expect(stdout).not.toHaveBeenCalled();
+		expect(stderr).not.toHaveBeenCalled();
+	});
+
+	test("sends nothing when --no-upload is set", async () => {
+		const fetchImpl = vi.fn<FetchLike>();
+		const resolveToken = vi.fn();
+		const stdout = vi.fn();
+		const stderr = vi.fn();
+
+		await uploadRun(
+			{ ...baseParams, noUpload: true },
+			{
+				apiUrl: "https://cloud.test",
+				resolveToken,
+				fetchImpl,
+				stdout,
+				stderr,
+			},
+		);
+
+		expect(resolveToken).not.toHaveBeenCalled();
+		expect(fetchImpl).not.toHaveBeenCalled();
+		expect(stdout).not.toHaveBeenCalled();
+		expect(stderr).not.toHaveBeenCalled();
+	});
+
+	test("maps posts and logs to runs.create, PUTs blobs without auth, and finalizes", async () => {
+		const calls: Array<{
+			url: string;
+			method: string;
+			auth: string | null;
+			body: string;
+		}> = [];
+
+		const fetchImpl: FetchLike = async (input, init) => {
+			const req = input instanceof Request ? input : new Request(input, init);
+			const url = req.url;
+			const method = init?.method ?? req.method;
+			const headers = new Headers(init?.headers ?? req.headers);
+			const auth = headers.get("authorization");
+			const body =
+				init?.body === undefined
+					? await req.text()
+					: Buffer.isBuffer(init.body)
+						? init.body.toString("utf8")
+						: String(init.body);
+			calls.push({ url, method, auth, body });
+
+			if (url === "https://cloud.test/api/v1/runs") {
+				return jsonResponse({
+					id: "run_123",
+					url: "https://cloud.test/checks/run_123",
+					uploads: [
+						{ check: "lint", uploadUrl: "https://blob.test/put/lint" },
+						{ check: "unit", uploadUrl: "https://blob.test/put/unit" },
+					],
+				});
+			}
+			if (url.startsWith("https://blob.test/put/")) {
+				return new Response(null, { status: 200 });
+			}
+			if (url === "https://cloud.test/api/v1/runs/run_123/finalize") {
+				return jsonResponse({ missing: [] });
+			}
+			return new Response("unexpected", { status: 500 });
+		};
+
+		const stdout = vi.fn();
+		const stderr = vi.fn();
+
+		await uploadRun(baseParams, {
+			apiUrl: "https://cloud.test",
+			resolveToken: async () => ({ token: "tok_secret", source: "store" }),
+			fetchImpl,
+			stdout,
+			stderr,
+		});
+
+		expect(calls).toHaveLength(4);
+		expect(calls[0]?.url).toBe("https://cloud.test/api/v1/runs");
+		expect(calls[0]?.method).toBe("POST");
+		expect(calls[0]?.auth).toBe("Bearer tok_secret");
+		expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+			repo: "acme/web",
+			sha: SHA,
+			branch: "fix-login",
+			checks: [
+				{
+					name: "lint",
+					state: "success",
+					description: "passed in 4s",
+					logBytes: 8,
+				},
+				{
+					name: "unit",
+					state: "failure",
+					description: "failed in 7s (exit 1)",
+					logBytes: 10,
+				},
+				{
+					name: "build",
+					state: "failure",
+					description: "not run; depends on unit",
+				},
+			],
+		});
+
+		expect(calls[1]?.url).toBe("https://blob.test/put/lint");
+		expect(calls[1]?.method).toBe("PUT");
+		expect(calls[1]?.auth).toBeNull();
+		expect(calls[1]?.body).toBe("lint ok\n");
+
+		expect(calls[2]?.url).toBe("https://blob.test/put/unit");
+		expect(calls[2]?.method).toBe("PUT");
+		expect(calls[2]?.auth).toBeNull();
+		expect(calls[2]?.body).toBe("FAIL test\n");
+
+		expect(calls[3]?.url).toBe(
+			"https://cloud.test/api/v1/runs/run_123/finalize",
+		);
+		expect(calls[3]?.auth).toBe("Bearer tok_secret");
+
+		expect(stderr).not.toHaveBeenCalled();
+		expect(stdout).toHaveBeenCalledWith(
+			"uploaded 2 logs: https://cloud.test/checks/run_123",
+		);
+	});
+
+	test("continues after a failed PUT, calls finalize, and warns about missing logs", async () => {
+		let finalizedCalled = false;
+		const putUrls: string[] = [];
+
+		const fetchImpl: FetchLike = (input, init) => {
+			const req = input instanceof Request ? input : new Request(input, init);
+			if (req.url === "https://cloud.test/api/v1/runs") {
+				return Promise.resolve(
+					jsonResponse({
+						id: "run_456",
+						url: "https://cloud.test/checks/run_456",
+						uploads: [
+							{ check: "lint", uploadUrl: "https://blob.test/put/lint" },
+							{ check: "unit", uploadUrl: "https://blob.test/put/unit" },
+						],
+					}),
+				);
+			}
+			if (req.url === "https://blob.test/put/lint") {
+				putUrls.push(req.url);
+				return Promise.resolve(new Response("upstream error", { status: 500 }));
+			}
+			if (req.url === "https://blob.test/put/unit") {
+				putUrls.push(req.url);
+				return Promise.resolve(new Response(null, { status: 200 }));
+			}
+			if (req.url === "https://cloud.test/api/v1/runs/run_456/finalize") {
+				finalizedCalled = true;
+				return Promise.resolve(jsonResponse({ missing: ["lint"] }));
+			}
+			return Promise.resolve(new Response("unexpected", { status: 500 }));
+		};
+
+		const stdout = vi.fn();
+		const stderr = vi.fn();
+
+		await uploadRun(baseParams, {
+			apiUrl: "https://cloud.test",
+			resolveToken: async () => ({ token: "tok_secret", source: "store" }),
+			fetchImpl,
+			stdout,
+			stderr,
+		});
+
+		expect(putUrls).toEqual([
+			"https://blob.test/put/lint",
+			"https://blob.test/put/unit",
+		]);
+		expect(finalizedCalled).toBe(true);
+		expect(stderr).toHaveBeenCalledWith(
+			`warning: could not upload logs for lint; they are in .git/lapdog/logs/${SHA7}/`,
+		);
+		expect(stdout).toHaveBeenCalledWith(
+			"uploaded 1 log: https://cloud.test/checks/run_456",
+		);
+	});
+
+	test("treats 400 'already exists' on a PUT as uploaded", async () => {
+		const fetchImpl: FetchLike = (input, init) => {
+			const req = input instanceof Request ? input : new Request(input, init);
+			if (req.url === "https://cloud.test/api/v1/runs") {
+				return Promise.resolve(
+					jsonResponse({
+						id: "run_789",
+						url: "https://cloud.test/checks/run_789",
+						uploads: [
+							{ check: "lint", uploadUrl: "https://blob.test/put/lint" },
+						],
+					}),
+				);
+			}
+			if (req.url === "https://blob.test/put/lint") {
+				return Promise.resolve(
+					new Response("This blob already exists, use allowOverwrite: true", {
+						status: 400,
+					}),
+				);
+			}
+			if (req.url === "https://cloud.test/api/v1/runs/run_789/finalize") {
+				return Promise.resolve(jsonResponse({ missing: [] }));
+			}
+			return Promise.resolve(new Response("unexpected", { status: 500 }));
+		};
+
+		const stdout = vi.fn();
+		const stderr = vi.fn();
+
+		await uploadRun(
+			{
+				...baseParams,
+				posts: [baseParams.posts[0]],
+				logs: [baseParams.logs[0]],
+			},
+			{
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => ({ token: "tok_secret", source: "store" }),
+				fetchImpl,
+				stdout,
+				stderr,
+			},
+		);
+
+		expect(stderr).not.toHaveBeenCalled();
+		expect(stdout).toHaveBeenCalledWith(
+			"uploaded 1 log: https://cloud.test/checks/run_789",
+		);
+	});
+
+	test("warns about expired login on 401 from runs.create", async () => {
+		const fetchImpl: FetchLike = async () =>
+			jsonResponse(
+				{
+					defined: true,
+					code: "UNAUTHENTICATED",
+					status: 401,
+					message: "Authentication required",
+				},
+				401,
+			);
+
+		const stdout = vi.fn();
+		const stderr = vi.fn();
+
+		await uploadRun(baseParams, {
+			apiUrl: "https://cloud.test",
+			resolveToken: async () => ({ token: "expired_tok", source: "store" }),
+			fetchImpl,
+			stdout,
+			stderr,
+		});
+
+		expect(stdout).not.toHaveBeenCalled();
+		expect(stderr).toHaveBeenCalledWith(
+			"warning: lapdog login expired; run lapdog auth login to upload logs",
+		);
+	});
+});

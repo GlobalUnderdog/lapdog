@@ -26,6 +26,9 @@
 		"prepare": "husky"
 	},
 	"dependencies": {
+		"@orpc/client": "^1.17.3",
+		"@orpc/contract": "^1.17.3",
+		"@orpc/openapi-client": "^1.17.3",
 		"commander": "^15.1.0",
 		"picomatch": "^4.0.7",
 		"pixelmatch": "^7.1.0",

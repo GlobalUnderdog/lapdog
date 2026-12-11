@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
+import { uploadRun } from "../cloud/upload.js";
 import { checkAuth, checkCommit } from "../lib/clis/gh.js";
 import * as git from "../lib/clis/git.js";
 import {
@@ -267,6 +268,7 @@ function runScheduled(
 type Options = {
 	force: boolean;
 	noPush: boolean;
+	noUpload?: boolean;
 	jobs?: number;
 	lock?: string;
 	noLock: boolean;
@@ -369,6 +371,20 @@ export async function runChecks(options: Options) {
 			});
 			if (summary.message !== undefined) console.log(summary.message);
 			exitCode = summary.exitCode;
+			if (!state.stop.signal.aborted) {
+				try {
+					await uploadRun({
+						repo: await repoSlug(),
+						sha: info.sha,
+						branch: info.branch,
+						posts: result.posts,
+						logs: result.logs,
+						noUpload: options.noUpload,
+					});
+				} catch {
+					/* upload failures never change the exit code */
+				}
+			}
 		} else {
 			state.phase = "done";
 			console.log(result.message);
