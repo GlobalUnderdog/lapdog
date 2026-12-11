@@ -1,6 +1,7 @@
 import process from "node:process";
 import { Command, CommanderError } from "commander";
 import packageJson from "../package.json" with { type: "json" };
+import { configureAuth } from "./auth/command.js";
 import { configureChecks } from "./checks/command.js";
 import { configureScreens } from "./screens/command.js";
 
@@ -12,6 +13,7 @@ export async function main() {
 		.enablePositionalOptions()
 		.exitOverride();
 
+	configureAuth(program.command("auth"));
 	configureChecks(program.command("checks"), version);
 	configureScreens(program.command("screens"));
 
