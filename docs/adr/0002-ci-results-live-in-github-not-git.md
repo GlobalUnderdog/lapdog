@@ -1,5 +1,7 @@
 # CI results live in GitHub, not in Git
 
+**Partly superseded.** Records now live in a Local Store under the Git common directory, outside Git objects and refs. That removes the objection to tree reuse below, so `lapdog checks` now reuses a pass for a commit with the same tree (see [Reuse by tree](../context/usage.md#reuse-by-tree)). Results and logs still stay out of the repository.
+
 Each Run posts its results to GitHub against the commit SHA. We do not store results or logs in the repository, and we do not cache results by tree hash. Storing logs as Git objects inflates every clone and fetch for the whole team. Shared `git notes` refs cause non-fast-forward push conflicts when Authors work concurrently. Custom refs need their own pruning.
 
 ## Considered Options
