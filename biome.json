@@ -198,5 +198,5 @@
 			}
 		}
 	],
-	"plugins": ["./lint/no-re-exports.grit"]
+	"plugins": ["./lint/no-re-exports.grit", "./lint/no-github-outside-gh.grit"]
 }
