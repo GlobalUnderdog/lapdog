@@ -58,14 +58,11 @@ export function planRun(checks: Check[], options: PlanOptions): Plan {
 		: checks;
 
 	const { changed, force, passed } = options;
-	const skipReasons = new Map<
-		string,
-		"already passed" | "no matching changes"
-	>();
+	const skips = new Map<string, "already-passed" | "path-skipped">();
 	// A previous pass takes precedence over a path mismatch.
 	const eligible = selected.filter((check) => {
 		if (!force && passed.has(`lapdog/${check.name}`)) {
-			skipReasons.set(check.name, "already passed");
+			skips.set(check.name, "already-passed");
 			return false;
 		}
 		if (
@@ -73,7 +70,7 @@ export function planRun(checks: Check[], options: PlanOptions): Plan {
 			changed !== undefined &&
 			!matchesChangedPath(check.run_if_changed, changed)
 		) {
-			skipReasons.set(check.name, "no matching changes");
+			skips.set(check.name, "path-skipped");
 			return false;
 		}
 		return true;
@@ -92,9 +89,9 @@ export function planRun(checks: Check[], options: PlanOptions): Plan {
 			.filter((check) => !mustRun.has(check.name))
 			.map((check) => ({
 				check,
-				status: "skipped",
+				// A Check outside mustRun was skipped above, so it has a reason.
+				status: skips.get(check.name) ?? "already-passed",
 				duration: 0,
-				pathSkipped: skipReasons.get(check.name) === "no matching changes",
 			})),
 	};
 }

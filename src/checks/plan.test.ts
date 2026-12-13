@@ -103,12 +103,12 @@ test.each([
 	expect(plan.run.map((check) => check.name)).toEqual(scenario.run);
 	expect(
 		plan.skipped
-			.filter((result) => !result.pathSkipped)
+			.filter((result) => result.status === "already-passed")
 			.map((result) => result.check.name),
 	).toEqual(scenario.alreadyPassed ?? []);
 	expect(
 		plan.skipped
-			.filter((result) => result.pathSkipped)
+			.filter((result) => result.status === "path-skipped")
 			.map((result) => result.check.name),
 	).toEqual(scenario.pathSkipped ?? []);
 });

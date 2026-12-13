@@ -8,7 +8,8 @@ import type { Check } from "./config.js";
 
 export type Result = {
 	check: Check;
-	status: "passed" | "failed" | "skipped" | "blocked";
+	// Named as in docs/context/check-states.md.
+	status: "passed" | "failed" | "blocked" | "already-passed" | "path-skipped";
 	duration: number;
 	code?: number;
 	timedOut?: boolean;
@@ -16,8 +17,17 @@ export type Result = {
 	// Set when status is "blocked": every direct dependency that did not
 	// pass, in depends_on order.
 	blockedOn?: string[];
-	pathSkipped?: boolean;
 };
+
+// An already-passed Check keeps its earlier Commit Status, so every other
+// Result gets a post.
+export type PostedResult = Result & {
+	status: Exclude<Result["status"], "already-passed">;
+};
+
+export function isPosted(result: Result): result is PostedResult {
+	return result.status !== "already-passed";
+}
 
 // Checks currently running, so a SIGINT/SIGTERM handler can stop them
 // before posting interrupted statuses and exiting.
@@ -73,7 +83,7 @@ export async function runCheck(
 	root: string,
 	sha = "HEAD",
 	signal?: AbortSignal,
-): Promise<Result> {
+): Promise<PostedResult> {
 	const start = Date.now();
 	console.error(`running ${check.name}…`);
 	let cwd = root;
@@ -116,7 +126,7 @@ function spawnCheck(
 	cwd: string,
 	root: string,
 	start: number,
-): Promise<Result> {
+): Promise<PostedResult> {
 	return new Promise((resolve) => {
 		const child = startCheck(check.command, cwd, root);
 		if (child.pid) running.add(child);

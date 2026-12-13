@@ -1,4 +1,4 @@
-import type { Result } from "./checks.js";
+import { isPosted, type PostedResult, type Result } from "./checks.js";
 import type { Check } from "./config.js";
 import type { Plan } from "./plan.js";
 
@@ -8,7 +8,7 @@ export type StatusPost = {
 	description: string;
 };
 
-export function resultPost(result: Result): StatusPost {
+export function resultPost(result: PostedResult): StatusPost {
 	const context = `lapdog/${result.check.name}`;
 	switch (result.status) {
 		case "blocked":
@@ -17,7 +17,7 @@ export function resultPost(result: Result): StatusPost {
 				state: "failure",
 				description: `not run; depends on ${(result.blockedOn ?? []).join(", ")}`,
 			};
-		case "skipped":
+		case "path-skipped":
 			return { context, state: "success", description: "no matching changes" };
 		case "passed":
 			return {
@@ -41,8 +41,13 @@ export function outcome(plan: Plan, results: Result[], sha: string) {
 	const ordered = plan.selected.flatMap(
 		(check) => byName.get(check.name) ?? [],
 	);
-	const ran = ordered.filter((result) => result.status !== "skipped");
-	const pathSkipped = plan.skipped.filter((result) => result.pathSkipped);
+	const ran = ordered.filter(
+		(result) =>
+			result.status !== "already-passed" && result.status !== "path-skipped",
+	);
+	const pathSkipped = plan.skipped.filter(
+		(result) => result.status === "path-skipped",
+	);
 	const failures = ran.filter(
 		(result) => result.status === "failed" || result.status === "blocked",
 	).length;
@@ -53,7 +58,7 @@ export function outcome(plan: Plan, results: Result[], sha: string) {
 		width: Math.max(0, ...plan.selected.map((check) => check.name.length)),
 		selected: plan.selected.length,
 		failures,
-		posts: [...pathSkipped, ...ran].map(resultPost),
+		posts: [...pathSkipped, ...ran].filter(isPosted).map(resultPost),
 		message:
 			ran.length === 0 && pathSkipped.length === 0
 				? `0 Checks run; all ${plan.selected.length} already passed on ${sha.slice(0, 7)}`
@@ -89,7 +94,7 @@ export function postingOutcome(
 
 export function shutdownPosts(
 	run: Check[],
-	completed: ReadonlyMap<string, Result>,
+	completed: ReadonlyMap<string, PostedResult>,
 	pendingPosted: ReadonlySet<string>,
 ): StatusPost[] {
 	return run.flatMap((check): StatusPost[] => {

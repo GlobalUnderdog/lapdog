@@ -1,5 +1,7 @@
 # Run rules
 
+The [Check states](check-states.md) page lists every state a Check passes through and the Commit Status each one posts.
+
 ## Locking
 
 1. Unless `--no-lock` is set, the Runner takes the lock file — `--lock <path>`, else `$LAPDOG_LOCK`, else `~/.cache/lapdog.lock` — before the Clean Tree check and holds it until the Run exits. A second Run waits its turn and says so on stderr.

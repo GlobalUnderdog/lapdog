@@ -12,6 +12,7 @@ import {
 } from "../lib/clis/process.js";
 import {
 	killRunningChecks,
+	type PostedResult,
 	type Result,
 	runCheck,
 	terminateRunningChecks,
@@ -127,7 +128,7 @@ type RunState = {
 	phase: "running" | "posting" | "done";
 	stop: AbortController;
 	toRun: Check[];
-	results: Map<string, Result>;
+	results: Map<string, PostedResult>;
 	pendingPosted: Set<string>;
 	pendingDone: Set<Promise<void>>;
 	finalPosts: Map<string, Promise<boolean>>;
@@ -149,7 +150,7 @@ function postFinal(
 
 async function postShutdownStatuses(
 	state: RunState,
-	completed: Map<string, Result>,
+	completed: Map<string, PostedResult>,
 	deadline: number,
 ): Promise<void> {
 	// A pending post must settle before a replacement for its context starts.

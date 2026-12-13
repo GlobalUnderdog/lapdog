@@ -3,9 +3,12 @@ import type { Result } from "./checks.js";
 export function printCheckResults(results: Result[], width: number): void {
 	for (const result of results) {
 		const name = result.check.name.padEnd(width);
-		if (result.status === "skipped") {
+		if (
+			result.status === "already-passed" ||
+			result.status === "path-skipped"
+		) {
 			console.log(
-				`${name}  skipped  ${result.pathSkipped ? "no matching changes" : "already passed"}`,
+				`${name}  skipped  ${result.status === "path-skipped" ? "no matching changes" : "already passed"}`,
 			);
 			continue;
 		}

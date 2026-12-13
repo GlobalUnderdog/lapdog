@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Result } from "./checks.js";
+import type { PostedResult, Result } from "./checks.js";
 import { ConfigSchema } from "./config.js";
 import { outcome, postingOutcome, shutdownPosts } from "./outcome.js";
 import { planRun } from "./plan.js";
@@ -188,7 +188,7 @@ test.each([
 });
 
 test("shutdown posts only recorded completions and successfully announced unfinished Checks", () => {
-	const completed = new Map<string, Result>([
+	const completed = new Map<string, PostedResult>([
 		["build", { check: build, status: "passed", duration: 2 }],
 	]);
 	const pending = new Set(["lapdog/build", "lapdog/lint"]);
@@ -204,7 +204,7 @@ test("shutdown posts only recorded completions and successfully announced unfini
 });
 
 test("shutdown can post a completed Check even if its pending post failed", () => {
-	const completed = new Map<string, Result>([
+	const completed = new Map<string, PostedResult>([
 		["build", { check: build, status: "failed", duration: 3, code: 2 }],
 	]);
 

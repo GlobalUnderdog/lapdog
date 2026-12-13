@@ -188,7 +188,7 @@ test("a path-skipped Check stays skipped after its dependency fails", () => {
 	expect(turn.done).toBe(true);
 	expect(
 		plan.skipped.map(({ check, status }) => ({ name: check.name, status })),
-	).toEqual([{ name: "docs", status: "skipped" }]);
+	).toEqual([{ name: "docs", status: "path-skipped" }]);
 });
 
 test("a Check that becomes ready during another pending post announces and starts once", () => {
