@@ -27,10 +27,11 @@ The solution consists of a lightweight CLI wrapper (`lapdog`) paired with a decl
 
 ## Key Architectural Decisions & Rationale
 
-Recorded as ADRs:
+Major decisions:
 
-- [ADR 0001: Lapdog for pull requests; Main CI stays in the cloud](../adr/0001-lapdog-for-prs-main-ci-for-main.md)
-- [ADR 0002: CI results live in GitHub, not in Git](../adr/0002-ci-results-live-in-github-not-git.md)
+- **Lapdog for pull requests; Main CI stays in the cloud.** Main still needs a neutral authority, because Lapdog trusts the Author's machine.
+- **CI results live in GitHub, not in Git.** Results and logs stay out of the repository; Records live in a Local Store outside Git objects and refs.
+- **The CLI acts on GitHub as the Author, through `gh`.** lapdog ships no GitHub secret.
 
 Smaller decisions, easy to reverse:
 
