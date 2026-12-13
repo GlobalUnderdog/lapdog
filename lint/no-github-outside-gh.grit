@@ -10,5 +10,5 @@ or {
 } as $call where {
 	$filename <: includes "src/",
 	! ($filename <: includes "src/lib/clis/gh.ts"),
-	register_diagnostic(span=$call, message="Call GitHub through src/lib/clis/gh.ts (ADR 0003: act as the Author through gh).", severity="error")
+	register_diagnostic(span=$call, message="Call GitHub through src/lib/clis/gh.ts so every call acts as the Author through their gh login.", severity="error")
 }
