@@ -7,13 +7,13 @@ import {
 	LAPDOG_CLI_CLIENT_ID,
 	pollDeviceToken,
 	requestDeviceCode,
-} from "./client.js";
+} from "./auth-client.js";
 import {
 	DEFAULT_API_URL,
 	resolveApiUrl,
 	resolveToken,
 	saveToken,
-} from "./store.js";
+} from "./auth-store.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {

@@ -1,4 +1,4 @@
-import type { Check } from "./config.js";
+import type { Check } from "../lib/check-config.js";
 
 // The Run's job limit: --jobs wins, then lapdog.yml's jobs, else every
 // ready Check runs at once.

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ConfigSchema } from "./config.js";
+import { ConfigSchema } from "../lib/check-config.js";
 import { planRun } from "./plan.js";
 import { type Event, resolveJobs, start, step } from "./schedule.js";
 

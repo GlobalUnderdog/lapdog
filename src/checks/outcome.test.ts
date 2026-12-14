@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
+import { ConfigSchema } from "../lib/check-config.js";
 import type { PostedResult, Result } from "./checks.js";
-import { ConfigSchema } from "./config.js";
 import { outcome, postingOutcome, shutdownPosts } from "./outcome.js";
 import { planRun } from "./plan.js";
 

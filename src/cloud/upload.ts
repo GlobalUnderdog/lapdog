@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/client";
-import type { FetchLike } from "../auth/client.js";
-import { resolveApiUrl, resolveToken } from "../auth/store.js";
+import type { FetchLike } from "../lib/auth-client.js";
+import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
 import { createCloudClient } from "./client.js";
 import { type CreateRunInput, MAX_LOG_BYTES } from "./contract.js";
 

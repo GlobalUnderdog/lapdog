@@ -1,6 +1,7 @@
 import picomatch from "picomatch";
+import { statusContext } from "../core/status.js";
+import type { Check } from "../lib/check-config.js";
 import type { Result } from "./checks.js";
-import type { Check } from "./config.js";
 
 export type Plan = {
 	selected: Check[];
@@ -61,7 +62,7 @@ export function planRun(checks: Check[], options: PlanOptions): Plan {
 	const skips = new Map<string, "already-passed" | "path-skipped">();
 	// A previous pass takes precedence over a path mismatch.
 	const eligible = selected.filter((check) => {
-		if (!force && passed.has(`lapdog/${check.name}`)) {
+		if (!force && passed.has(statusContext(check.name))) {
 			skips.set(check.name, "already-passed");
 			return false;
 		}

@@ -1,6 +1,11 @@
 import process from "node:process";
-import { fetchSession, pollDeviceToken, requestDeviceCode } from "./client.js";
-import { resolveApiUrl, resolveToken, saveToken } from "./store.js";
+import type { Ports } from "../core/ports.js";
+import {
+	fetchSession,
+	pollDeviceToken,
+	requestDeviceCode,
+} from "../lib/auth-client.js";
+import { resolveApiUrl, resolveToken, saveToken } from "../lib/auth-store.js";
 
 export interface AuthCommandOptions {
 	apiUrl?: string;
@@ -16,7 +21,8 @@ function formatUser(user: {
 }
 
 export async function runAuthLogin(
-	options: AuthCommandOptions = {},
+	options: AuthCommandOptions,
+	ports: Ports,
 ): Promise<void> {
 	const apiUrl = resolveApiUrl(options.apiUrl);
 
@@ -31,6 +37,7 @@ export async function runAuthLogin(
 		const { accessToken } = await pollDeviceToken({
 			apiUrl,
 			deviceCode: device.device_code,
+			now: () => ports.now().getTime(),
 			intervalSeconds: device.interval,
 			expiresInSeconds: device.expires_in,
 		});
@@ -50,7 +57,8 @@ export async function runAuthLogin(
 }
 
 export async function runAuthStatus(
-	options: AuthCommandOptions = {},
+	options: AuthCommandOptions,
+	_ports: Ports,
 ): Promise<void> {
 	const apiUrl = resolveApiUrl(options.apiUrl);
 

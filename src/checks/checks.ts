@@ -2,9 +2,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import type { Ports } from "../core/ports.js";
+import type { Check } from "../lib/check-config.js";
 import { extractTree } from "../lib/clis/git.js";
 import { startCheck } from "../lib/clis/process.js";
-import type { Check } from "./config.js";
 
 export type Result = {
 	check: Check;
@@ -81,10 +82,13 @@ export async function terminateRunningChecks(): Promise<void> {
 export async function runCheck(
 	check: Check,
 	root: string,
+	ports: Ports,
 	sha = "HEAD",
 	signal?: AbortSignal,
 ): Promise<PostedResult> {
-	const start = Date.now();
+	const start = ports.now().getTime();
+	const duration = () =>
+		Math.max(1, Math.round((ports.now().getTime() - start) / 1000));
 	console.error(`running ${check.name}…`);
 	let cwd = root;
 	let copyDir: string | undefined;
@@ -97,7 +101,7 @@ export async function runCheck(
 			return {
 				check,
 				status: "failed",
-				duration: Math.max(1, Math.round((Date.now() - start) / 1000)),
+				duration: duration(),
 				code: 1,
 				timedOut: false,
 				log: `lapdog: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -109,7 +113,7 @@ export async function runCheck(
 		}
 		cwd = copyDir;
 	}
-	const result = await spawnCheck(check, cwd, root, start);
+	const result = await spawnCheck(check, cwd, root, duration);
 	if (copyDir !== undefined) {
 		if (result.status === "passed") {
 			await rm(copyDir, { recursive: true, force: true });
@@ -125,7 +129,7 @@ function spawnCheck(
 	check: Check,
 	cwd: string,
 	root: string,
-	start: number,
+	duration: () => number,
 ): Promise<PostedResult> {
 	return new Promise((resolve) => {
 		const child = startCheck(check.command, cwd, root);
@@ -145,7 +149,7 @@ function spawnCheck(
 			resolve({
 				check,
 				status: timedOut || code !== 0 ? "failed" : "passed",
-				duration: Math.max(1, Math.round((Date.now() - start) / 1000)),
+				duration: duration(),
 				code: timedOut ? undefined : code,
 				timedOut,
 				log: output,

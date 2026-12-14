@@ -1,6 +1,6 @@
 # Check states
 
-A Check goes through one lifecycle per Run, but the code names it three ways: the scheduler's phase (`src/checks/schedule.ts`), the Result status (`src/checks/checks.ts`), and the Commit Status that GitHub shows (`src/checks/outcome.ts`, `src/checks/github.ts`). This table lines them up. The [Run rules](run-rules.md) give the order in which they apply.
+A Check goes through one lifecycle per Run, but the code names it three ways: the scheduler's phase (`src/checks/schedule.ts`), the Result status (`src/checks/checks.ts`), and the Commit Status that GitHub shows (`src/checks/outcome.ts`, `src/core/status.ts`, `src/lib/github.ts`). This table lines them up. The [Run rules](run-rules.md) give the order in which they apply.
 
 | Check state    | Scheduler phase  | Result status    | Commit Status `lapdog/<check>`                    | When                                                                                                     |
 | -------------- | ---------------- | ---------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |

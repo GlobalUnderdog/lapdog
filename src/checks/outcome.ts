@@ -1,15 +1,16 @@
+import {
+	failedStatus,
+	interruptedStatus,
+	passedStatus,
+	type StatusPost,
+	statusContext,
+} from "../core/status.js";
+import type { Check } from "../lib/check-config.js";
 import { isPosted, type PostedResult, type Result } from "./checks.js";
-import type { Check } from "./config.js";
 import type { Plan } from "./plan.js";
 
-export type StatusPost = {
-	context: string;
-	state: "pending" | "success" | "failure" | "error";
-	description: string;
-};
-
 export function resultPost(result: PostedResult): StatusPost {
-	const context = `lapdog/${result.check.name}`;
+	const context = statusContext(result.check.name);
 	switch (result.status) {
 		case "blocked":
 			return {
@@ -20,17 +21,13 @@ export function resultPost(result: PostedResult): StatusPost {
 		case "path-skipped":
 			return { context, state: "success", description: "no matching changes" };
 		case "passed":
-			return {
-				context,
-				state: "success",
-				description: `passed in ${result.duration}s`,
-			};
+			return passedStatus(result.check.name, result.duration);
 		case "failed":
-			return {
-				context,
-				state: "failure",
-				description: `failed in ${result.duration}s (${result.timedOut ? "timeout" : `exit ${result.code}`})`,
-			};
+			return failedStatus(
+				result.check.name,
+				result.duration,
+				result.timedOut ? "timeout" : `exit ${result.code}`,
+			);
 	}
 }
 
@@ -100,8 +97,8 @@ export function shutdownPosts(
 	return run.flatMap((check): StatusPost[] => {
 		const result = completed.get(check.name);
 		if (result) return [resultPost(result)];
-		const context = `lapdog/${check.name}`;
+		const context = statusContext(check.name);
 		if (!pendingPosted.has(context)) return [];
-		return [{ context, state: "error", description: "interrupted" }];
+		return [interruptedStatus(check.name)];
 	});
 }

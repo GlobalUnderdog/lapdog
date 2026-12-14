@@ -1,4 +1,5 @@
 import { type Command, Option } from "commander";
+import { realPorts } from "../lib/ports.js";
 import { runChecks } from "./run.js";
 
 const HELP = `Usage: lapdog checks [options]\n\nPush the current branch, run every Check in lapdog.yml, and post one\nCommit Status (lapdog/<check>) per Check to the pushed commit on GitHub.\nEach Check posts pending ("running…") while it runs, then its final state.\nA Check with depends_on starts once its dependencies have passed; one whose\ndependency failed is blocked and reports what it depends on. A Check with
@@ -58,15 +59,18 @@ export function configureChecks(command: Command, version: string): void {
 						exitCode: 2,
 					});
 				}
-				await runChecks({
-					force,
-					noPush: !push,
-					noUpload: !upload,
-					jobs,
-					lock,
-					noLock: noLock === false,
-					only: only?.split(",").map((name) => name.trim()),
-				});
+				await runChecks(
+					{
+						force,
+						noPush: !push,
+						noUpload: !upload,
+						jobs,
+						lock,
+						noLock: noLock === false,
+						only: only?.split(",").map((name) => name.trim()),
+					},
+					realPorts(),
+				);
 			},
 		);
 }

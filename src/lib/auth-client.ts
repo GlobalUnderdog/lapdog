@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizeApiUrl } from "./store.js";
+import { normalizeApiUrl } from "./auth-store.js";
 
 export const LAPDOG_CLI_CLIENT_ID = "lapdog-cli";
 const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";

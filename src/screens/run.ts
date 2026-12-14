@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Ports } from "../core/ports.js";
 import { findPullRequest } from "../lib/clis/gh.js";
 import * as git from "../lib/clis/git.js";
 import { runNodeCli } from "../lib/clis/process.js";
@@ -71,7 +72,7 @@ export type Options = {
 	out?: string;
 };
 
-export async function runScreens(options: Options) {
+export async function runScreens(options: Options, _ports: Ports) {
 	const { chromium } = await import("playwright");
 
 	if (options.installBrowser || options.withDeps) {

@@ -1,13 +1,6 @@
-import { createCommitStatus, getCommitStatuses } from "../lib/clis/gh.js";
-import type { Check } from "./config.js";
+import { STATUS_PREFIX, type StatusPost } from "../core/status.js";
+import { createCommitStatus, getCommitStatuses } from "./clis/gh.js";
 import { repoSlug } from "./git.js";
-import type { StatusPost } from "./outcome.js";
-
-export type CommitStatus = {
-	state: "pending" | "success" | "failure" | "error";
-	context: string;
-	description: string;
-};
 
 // Every Commit Status post is bounded, so a hung gh call cannot block the
 // exit an interrupt already requested.
@@ -17,7 +10,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isCommitStatus(value: unknown): value is CommitStatus {
+function isCommitStatus(value: unknown): value is StatusPost {
 	return (
 		isRecord(value) &&
 		(value.state === "pending" ||
@@ -25,7 +18,7 @@ function isCommitStatus(value: unknown): value is CommitStatus {
 			value.state === "failure" ||
 			value.state === "error") &&
 		typeof value.context === "string" &&
-		value.context.startsWith("lapdog/")
+		value.context.startsWith(STATUS_PREFIX)
 	);
 }
 
@@ -33,15 +26,12 @@ function isCommitStatus(value: unknown): value is CommitStatus {
 // newest first. The top-level combined state is ignored.
 export async function statuses(
 	sha: string,
-): Promise<Map<string, Pick<CommitStatus, "state" | "description">>> {
+): Promise<Map<string, Pick<StatusPost, "state" | "description">>> {
 	try {
 		const combined = await getCommitStatuses(await repoSlug(), sha);
 		if (!(isRecord(combined) && Array.isArray(combined.statuses)))
 			return new Map();
-		const latest = new Map<
-			string,
-			Pick<CommitStatus, "state" | "description">
-		>();
+		const latest = new Map<string, Pick<StatusPost, "state" | "description">>();
 		for (const status of combined.statuses) {
 			if (isCommitStatus(status) && !latest.has(status.context))
 				latest.set(status.context, {
@@ -54,17 +44,6 @@ export async function statuses(
 	} catch {
 		return new Map();
 	}
-}
-
-export function postPending(check: Check, sha: string): Promise<boolean> {
-	return postStatus(
-		{
-			context: `lapdog/${check.name}`,
-			state: "pending",
-			description: "running…",
-		},
-		sha,
-	);
 }
 
 export async function postStatus(

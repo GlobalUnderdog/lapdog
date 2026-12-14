@@ -3,6 +3,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { uploadRun } from "../cloud/upload.js";
+import type { Ports } from "../core/ports.js";
+import {
+	pendingStatus,
+	type StatusPost,
+	statusContext,
+} from "../core/status.js";
+import { type Check, loadChecks } from "../lib/check-config.js";
 import { checkAuth, checkCommit } from "../lib/clis/gh.js";
 import * as git from "../lib/clis/git.js";
 import {
@@ -10,6 +17,9 @@ import {
 	killInFlightCommands,
 	waitForInFlightCommands,
 } from "../lib/clis/process.js";
+import { changedFiles, push, repoSlug, resolveGitDir } from "../lib/git.js";
+import { postStatus, statuses } from "../lib/github.js";
+import { lockAndReExec } from "../lib/lock.js";
 import {
 	killRunningChecks,
 	type PostedResult,
@@ -17,15 +27,10 @@ import {
 	runCheck,
 	terminateRunningChecks,
 } from "./checks.js";
-import { type Check, loadChecks } from "./config.js";
-import { changedFiles, push, repoSlug, resolveGitDir } from "./git.js";
-import { postPending, postStatus, statuses } from "./github.js";
-import { lockAndReExec } from "./lock.js";
 import {
 	outcome,
 	postingOutcome,
 	resultPost,
-	type StatusPost,
 	shutdownPosts,
 } from "./outcome.js";
 import { planRun } from "./plan.js";
@@ -201,6 +206,7 @@ function runScheduled(
 	state: RunState,
 	jobs: number,
 	root: string,
+	ports: Ports,
 ): Promise<{ results: Result[]; announceFailures: number }> {
 	return new Promise((resolve, reject) => {
 		let transition = start(run, jobs);
@@ -216,10 +222,12 @@ function runScheduled(
 				const { check } = command;
 				switch (command.type) {
 					case "announce": {
-						const post = postPending(check, state.sha).then((posted) => {
-							if (posted) state.pendingPosted.add(`lapdog/${check.name}`);
-							else announceFailures += 1;
-						});
+						const post = postStatus(pendingStatus(check.name), state.sha).then(
+							(posted) => {
+								if (posted) state.pendingPosted.add(statusContext(check.name));
+								else announceFailures += 1;
+							},
+						);
 						state.pendingDone.add(post);
 						void post
 							.then(() => {
@@ -230,7 +238,7 @@ function runScheduled(
 						break;
 					}
 					case "start":
-						void runCheck(check, root, state.sha, state.stop.signal)
+						void runCheck(check, root, ports, state.sha, state.stop.signal)
 							.then((result) => {
 								if (state.stop.signal.aborted) return;
 								state.results.set(check.name, result);
@@ -291,7 +299,7 @@ function validateOnly(options: Options, checks: Check[]): void {
 	}
 }
 
-export async function runChecks(options: Options) {
+export async function runChecks(options: Options, ports: Ports) {
 	let state: RunState | undefined;
 	try {
 		// One Run at a time: the lock wraps the whole Run, from the Clean
@@ -333,7 +341,7 @@ export async function runChecks(options: Options) {
 		});
 		state.toRun = plan.run;
 		for (const check of plan.run) {
-			const status = latestStatuses.get(`lapdog/${check.name}`);
+			const status = latestStatuses.get(statusContext(check.name));
 			if (status?.state === "pending" || status?.state === "error")
 				console.error(
 					`${check.name}  latest status on GitHub is ${status.state} (${status.description}); running it again`,
@@ -348,6 +356,7 @@ export async function runChecks(options: Options) {
 			state,
 			resolveJobs(options.jobs, info.jobs),
 			process.cwd(),
+			ports,
 		);
 		if (state.stop.signal.aborted) return; // the signal handler posts and exits 130
 		state.phase = "posting";

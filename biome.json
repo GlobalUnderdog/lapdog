@@ -54,7 +54,28 @@
 	},
 	"overrides": [
 		{
-			"includes": ["src/lib/**"],
+			"includes": ["src/core/**", "!src/core/**/*.test.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["*", "!zod", "!node:crypto", "@*/**", "../**"],
+										"message": "Import only zod, node:crypto and other Core modules in src/core. Pass external values through Ports."
+									}
+								]
+							}
+						}
+					}
+				}
+			},
+			"plugins": ["./lint/core.grit"]
+		},
+		{
+			"includes": ["src/lib/**", "src/cloud/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -70,12 +91,14 @@
 										"group": [
 											"**/main",
 											"**/main.*",
+											"**/auth",
+											"**/auth/**",
 											"**/checks",
 											"**/checks/**",
 											"**/screens",
 											"**/screens/**"
 										],
-										"message": "Keep command modules independent. Put shared code in src/lib."
+										"message": "Adapters cannot import Producers or main. Move shared rules to src/core and pass policy decisions as arguments."
 									}
 								]
 							}
@@ -85,7 +108,7 @@
 			}
 		},
 		{
-			"includes": ["src/screens/**"],
+			"includes": ["src/auth/**", "src/checks/**", "src/screens/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -101,39 +124,12 @@
 										"group": [
 											"**/main",
 											"**/main.*",
-											"**/checks",
-											"**/checks/**"
+											"../checks/**",
+											"../screens/**",
+											"../auth/command*",
+											"../auth/run*"
 										],
-										"message": "Keep command modules independent. Put shared code in src/lib."
-									}
-								]
-							}
-						}
-					}
-				}
-			}
-		},
-		{
-			"includes": ["src/checks/**"],
-			"linter": {
-				"rules": {
-					"style": {
-						"noRestrictedImports": {
-							"level": "error",
-							"options": {
-								"paths": {
-									"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
-									"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
-								},
-								"patterns": [
-									{
-										"group": [
-											"**/main",
-											"**/main.*",
-											"**/screens",
-											"**/screens/**"
-										],
-										"message": "Keep command modules independent. Put shared code in src/lib."
+										"message": "Producers never import each other or main. Move pure rules to src/core and adapters to src/lib."
 									}
 								]
 							}
@@ -155,12 +151,14 @@
 										"group": [
 											"**/main",
 											"**/main.*",
+											"**/auth",
+											"**/auth/**",
 											"**/checks",
 											"**/checks/**",
 											"**/screens",
 											"**/screens/**"
 										],
-										"message": "Keep command modules independent. Put shared code in src/lib."
+										"message": "Adapters cannot import Producers or main. Move shared rules to src/core and pass policy decisions as arguments."
 									}
 								]
 							}

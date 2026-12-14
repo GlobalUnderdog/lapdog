@@ -1,8 +1,8 @@
 import { createORPCClient } from "@orpc/client";
 import type { ContractRouterClient } from "@orpc/contract";
 import { OpenAPILink } from "@orpc/openapi-client/fetch";
-import type { FetchLike } from "../auth/client.js";
-import { normalizeApiUrl } from "../auth/store.js";
+import type { FetchLike } from "../lib/auth-client.js";
+import { normalizeApiUrl } from "../lib/auth-store.js";
 import { type CloudContract, cloudContract } from "./contract.js";
 
 export type CloudClient = ContractRouterClient<CloudContract>;

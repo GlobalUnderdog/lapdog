@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { realPorts } from "../lib/ports.js";
 import type { Options } from "./run.js";
 
 export function configureScreens(command: Command): void {
@@ -52,6 +53,6 @@ export function configureScreens(command: Command): void {
 		.option("--out <dir>", "where to write the report and images")
 		.action(async (options: Options) => {
 			const { runScreens } = await import("./run.js");
-			await runScreens(options);
+			await runScreens(options, realPorts());
 		});
 }

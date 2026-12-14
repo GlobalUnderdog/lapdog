@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import type { FetchLike } from "../auth/client.js";
+import type { FetchLike } from "../lib/auth-client.js";
 import { prepareLogForUpload, uploadRun } from "./upload.js";
 
 const SHA = "a".repeat(40);

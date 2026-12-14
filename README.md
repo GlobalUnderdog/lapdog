@@ -167,9 +167,12 @@ and permission to upload attachments. The default GitHub Actions
 ```text
 src/
   main.ts    Commander CLI entry point
-  checks/    check configuration, execution, and Commit Status reporting
+  auth/      login and session status commands
+  checks/    Check planning, execution, and Commit Status reporting
   screens/   Storybook capture, comparison, and PR reporting
-  lib/       mockable subprocess adapters
+  core/      shared Commit Status rules and Ports types
+  lib/       real Ports, configuration, locking, auth, and subprocess adapters
+  cloud/     Cloud contract, HTTP client, and uploads
 ```
 
 ## Development

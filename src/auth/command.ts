@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { realPorts } from "../lib/ports.js";
 import type { AuthCommandOptions } from "./run.js";
 
 export function configureAuth(command: Command): void {
@@ -13,7 +14,7 @@ export function configureAuth(command: Command): void {
 		)
 		.action(async (options: AuthCommandOptions) => {
 			const { runAuthLogin } = await import("./run.js");
-			await runAuthLogin(options);
+			await runAuthLogin(options, realPorts());
 		});
 
 	command
@@ -25,6 +26,6 @@ export function configureAuth(command: Command): void {
 		)
 		.action(async (options: AuthCommandOptions) => {
 			const { runAuthStatus } = await import("./run.js");
-			await runAuthStatus(options);
+			await runAuthStatus(options, realPorts());
 		});
 }
