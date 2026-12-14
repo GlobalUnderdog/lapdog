@@ -72,7 +72,57 @@ const base = oc.errors({
 	PAYLOAD_TOO_LARGE: { status: 413 },
 });
 
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const ARTIFACT_TTL_DAYS = 30;
+export const variants = ["before", "after", "diff"] as const;
+export const VariantSchema = z.enum(variants);
+export type Variant = z.infer<typeof VariantSchema>;
+export const StoryIdSchema = z.string().regex(/^[a-z0-9_-]+$/);
+const imageKey = z.object({ storyId: StoryIdSchema, variant: VariantSchema });
+const bytes = z.number().int().nonnegative().optional();
+export const CreateScreensInputSchema = z.object({
+	repo: RepoSchema,
+	baseSha: ShaSchema,
+	headSha: ShaSchema,
+	branch: z.string().min(1),
+	note: z.string().optional(),
+	stories: z
+		.array(
+			z.object({
+				id: StoryIdSchema,
+				title: z.string(),
+				name: z.string(),
+				status: z.enum(["changed", "added", "removed"]),
+				images: z.object({
+					beforeBytes: bytes,
+					afterBytes: bytes,
+					diffBytes: bytes,
+				}),
+			}),
+		)
+		.refine(
+			(rows) => new Set(rows.map((row) => row.id)).size === rows.length,
+			"Duplicate story ID",
+		),
+});
+export type CreateScreensInput = z.infer<typeof CreateScreensInputSchema>;
 export const cloudContract = {
+	screens: {
+		create: base
+			.route({ method: "POST", path: "/screens" })
+			.input(CreateScreensInputSchema)
+			.output(
+				z.object({
+					id: z.string(),
+					url: z.url(),
+					uploads: z.array(imageKey.extend({ uploadUrl: z.url() })),
+				}),
+			),
+		finalize: base
+			.route({ method: "POST", path: "/screens/{id}/finalize" })
+			.input(FinalizeRunInputSchema)
+			.output(z.object({ missing: z.array(imageKey) })),
+	},
 	runs: {
 		create: base
 			.route({

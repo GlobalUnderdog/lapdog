@@ -100,17 +100,18 @@ function describeError(error: unknown): string {
 	return String(error);
 }
 
-async function putLogBlob(
+export async function putBlob(
 	uploadUrl: string,
 	body: Uint8Array,
 	fetchImpl: FetchLike,
 	timeoutMs: number,
+	contentType = "text/plain",
 ): Promise<boolean> {
 	try {
 		const response = await fetchImpl(uploadUrl, {
 			method: "PUT",
 			headers: {
-				"Content-Type": "text/plain",
+				"Content-Type": contentType,
 			},
 			body: Buffer.from(body),
 			signal: AbortSignal.timeout(timeoutMs),
@@ -249,7 +250,7 @@ export async function uploadRun(
 		if (!body) {
 			continue;
 		}
-		await putLogBlob(upload.uploadUrl, body, fetchImpl, putTimeoutMs);
+		await putBlob(upload.uploadUrl, body, fetchImpl, putTimeoutMs);
 	}
 
 	let finalized: Awaited<ReturnType<typeof client.runs.finalize>>;

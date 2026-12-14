@@ -5,6 +5,7 @@ import { PNG } from "pngjs";
 import type { Manifest } from "./capture.js";
 
 export type StoryResult = {
+	id: string;
 	title: string;
 	name: string;
 	status: "Added" | "Removed" | "Changed";
@@ -92,6 +93,7 @@ export async function compareStories(
 			await save("After", headImage);
 		}
 		results.push({
+			id,
 			title: (headStory?.title ?? baseStory?.title ?? id).replace(
 				/^Marketing\//,
 				"",

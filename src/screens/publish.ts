@@ -23,6 +23,7 @@ export async function publishReport(
 		results: StoryResult[];
 		outDir: string;
 		note?: string;
+		cloudUrl?: string;
 	},
 ): Promise<string> {
 	const { base, head, results, outDir, note } = report;
@@ -41,6 +42,7 @@ export async function publishReport(
 			return url;
 		},
 		note,
+		report.cloudUrl,
 	);
 	return upsertComment(repo, pr, body, MARKER);
 }

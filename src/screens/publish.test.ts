@@ -14,6 +14,7 @@ const repo = { owner: "example", name: "app" };
 const outDir = "report";
 const results: StoryResult[] = [
 	{
+		id: "button",
 		title: "Button",
 		name: "Default",
 		status: "Changed",
@@ -59,6 +60,12 @@ it("publishes native attachment URLs in the marked report", async () => {
 		`[![Changes highlighted in green](${urls[2]})](${urls[2]})`,
 	);
 	expect(body).not.toContain(".png");
+	expect(body).not.toContain("Interactive compare view");
+	const cloudUrl = "https://cloud.test/screens/id";
+	await publishReport(repo, 7, { ...report, cloudUrl });
+	expect(vi.mocked(upsertComment).mock.calls[1][2]).toContain(
+		`[Interactive compare view](${cloudUrl})`,
+	);
 });
 
 it("keeps the PR comment untouched when an upload fails", async () => {

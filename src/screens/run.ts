@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { uploadScreens } from "../cloud/upload-screens.js";
 import type { Ports } from "../core/ports.js";
 import { findPullRequest } from "../lib/clis/gh.js";
 import * as git from "../lib/clis/git.js";
@@ -68,6 +69,7 @@ export type Options = {
 	base?: string;
 	pr?: string;
 	dryRun?: boolean;
+	upload?: boolean;
 	cache: boolean;
 	out?: string;
 };
@@ -102,7 +104,8 @@ export async function runScreens(options: Options, _ports: Ports) {
 		(path) => repositoryPath(path) + (path.endsWith("/") ? "/" : ""),
 	);
 	const repo = await git.repositoryRoot(process.cwd());
-	if (!options.base) await git.fetchOriginBranch(repo, "main");
+	if (!(options.base || options.dryRun))
+		await git.fetchOriginBranch(repo, "main");
 	const head = await git.resolveCommit(repo, options.head);
 	const base = options.base
 		? await git.resolveCommit(repo, options.base)
@@ -112,9 +115,10 @@ export async function runScreens(options: Options, _ports: Ports) {
 	const github = options.dryRun
 		? undefined
 		: parseGitHubRemote(await git.originRemoteUrl(repo));
+	let branch = "";
 	let pr: number | undefined;
 	if (github) {
-		const branch = await git.headBranch(repo);
+		branch = await git.headBranch(repo);
 		await git.fetchOriginBranch(repo, branch);
 		const pushed = await git.remoteTrackingCommit(repo, branch);
 		if (pushed !== head)
@@ -251,7 +255,18 @@ export async function runScreens(options: Options, _ports: Ports) {
 		return;
 	}
 
+	const cloudUrl = await uploadScreens({
+		repo: `${github.owner}/${github.name}`,
+		branch,
+		baseSha: base,
+		headSha: head,
+		results,
+		outDir,
+		note,
+		noUpload: options.upload === false,
+	});
 	const comment = await publishReport(github, pr, {
+		cloudUrl,
 		base,
 		head,
 		results,

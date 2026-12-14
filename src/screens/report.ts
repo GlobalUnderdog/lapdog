@@ -8,6 +8,7 @@ export function buildReport(
 	results: StoryResult[],
 	url: (file: string) => string,
 	note?: string,
+	cloudUrl?: string,
 ) {
 	const sections = results.map(({ title, name, status, images }) => {
 		const label = name ? `${title} — ${name}` : title;
@@ -30,7 +31,8 @@ export function buildReport(
 	return [
 		MARKER,
 		"## Visual Diff",
-		`\`${base.slice(0, 7)}\` → \`${head.slice(0, 7)}\``,
+		`\`${base.slice(0, 7)}\` → \`${head.slice(0, 7)}\`` +
+			(cloudUrl ? ` · [Interactive compare view](${cloudUrl})` : ""),
 		note,
 		...(sections.length > 0
 			? sections

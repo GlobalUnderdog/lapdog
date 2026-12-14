@@ -49,6 +49,7 @@ export function configureScreens(command: Command): void {
 		)
 		.option("--pr <number>", "PR number (default: open PR for this branch)")
 		.option("--dry-run", "write the report locally")
+		.option("--no-upload", "skip uploading screenshots to Lapdog Cloud")
 		.option("--no-cache", "re-capture both sides")
 		.option("--out <dir>", "where to write the report and images")
 		.action(async (options: Options) => {

@@ -362,3 +362,9 @@ Exit codes:
 
 - **Streaming:** only failed Checks' output is shown, after the summary, rather than all output live.
 - **`--force-with-lease`:** an opt-in force-push for Authors who amend or rebase.
+
+## Storybook screenshots
+
+Run `lapdog screens` on a pushed PR branch to compare committed revisions and publish PNGs to GitHub. When signed in, Lapdog also uploads the report and screenshots to your personal workspace and links the interactive comparison in the comment. Only you can open that view. Screenshots expire after 30 days. Images over 10 MB are skipped for cloud upload. Cloud upload failures leave GitHub publishing enabled.
+
+Use `--no-upload` to publish only to GitHub. Use `--dry-run` to write a local report without fetching or publishing. The default dry-run base uses the local `origin/main` tracking ref. Pass `--base <ref>` to choose another revision.

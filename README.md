@@ -127,6 +127,8 @@ Full behavior — every option, the error table, exit codes — is specified in 
 
 ## Compare Storybook screenshots
 
+When signed in, publishing also links to a private hosted comparison with a highlighted diff, side-by-side images, and a slider. Use `--no-upload` to skip Lapdog Cloud and keep GitHub attachments.
+
 `lapdog screens` compares screenshots across committed Git revisions. Install Chromium once,
 then write a local Markdown report with before, after, and diff images.
 
