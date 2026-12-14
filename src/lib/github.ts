@@ -46,6 +46,14 @@ export async function statuses(
 	}
 }
 
+export async function publishStatus(
+	post: StatusPost,
+	sha: string,
+	timeout = POST_TIMEOUT_MS,
+) {
+	await createCommitStatus(await repoSlug(), sha, post, timeout);
+}
+
 export async function postStatus(
 	post: StatusPost,
 	sha: string,
@@ -53,7 +61,7 @@ export async function postStatus(
 ): Promise<boolean> {
 	const { context, state } = post;
 	try {
-		await createCommitStatus(await repoSlug(), sha, post, timeout);
+		await publishStatus(post, sha, timeout);
 		return true;
 	} catch {
 		if (state !== "error") {

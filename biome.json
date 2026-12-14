@@ -95,6 +95,8 @@
 											"**/auth/**",
 											"**/checks",
 											"**/checks/**",
+											"**/run",
+											"**/run/**",
 											"**/screens",
 											"**/screens/**"
 										],
@@ -108,7 +110,12 @@
 			}
 		},
 		{
-			"includes": ["src/auth/**", "src/checks/**", "src/screens/**"],
+			"includes": [
+				"src/auth/**",
+				"src/checks/**",
+				"src/screens/**",
+				"src/run/**"
+			],
 			"linter": {
 				"rules": {
 					"style": {
@@ -125,6 +132,7 @@
 											"**/main",
 											"**/main.*",
 											"../checks/**",
+											"../run/**",
 											"../screens/**",
 											"../auth/command*",
 											"../auth/run*"
@@ -155,6 +163,8 @@
 											"**/auth/**",
 											"**/checks",
 											"**/checks/**",
+											"**/run",
+											"**/run/**",
 											"**/screens",
 											"**/screens/**"
 										],
@@ -185,6 +195,7 @@
 				"scripts/release.mts",
 				"e2e/cli.test.ts",
 				"e2e/github.e2e.test.ts",
+				"e2e/run.test.ts",
 				"e2e/release.test.ts"
 			],
 			"linter": {

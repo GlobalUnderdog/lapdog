@@ -3,6 +3,7 @@ import { Command, CommanderError } from "commander";
 import packageJson from "../package.json" with { type: "json" };
 import { configureAuth } from "./auth/command.js";
 import { configureChecks } from "./checks/command.js";
+import { configureRerun, configureRun } from "./run/command.js";
 import { configureScreens } from "./screens/command.js";
 
 export async function main() {
@@ -13,6 +14,8 @@ export async function main() {
 		.enablePositionalOptions()
 		.exitOverride();
 
+	configureRun(program.command("run"));
+	configureRerun(program.command("rerun"));
 	configureAuth(program.command("auth"));
 	configureChecks(program.command("checks"), version);
 	configureScreens(program.command("screens"));

@@ -22,6 +22,31 @@ The Runner needs `git` and `gh` on PATH. Checks run in the Author's normal shell
 
 ---
 
+## `lapdog run`
+
+Record a one-off command at the current commit, then repeat it later by record ID or unique prefix.
+
+```console
+$ lapdog run --name migrate-dry-run --timeout 60 -- pnpm db:migrate --dry-run
+migrate-dry-run  passed  12s
+recorded 4ab31c2fee for 3f9c2ab (clean tree)
+$ lapdog rerun 4ab31c2
+rerunning migrate-dry-run at 3f9c2ab in /tmp/lapdog-rerun-x1Yz
+migrate-dry-run  passed  11s
+recorded 9c1e2f01ad for 3f9c2ab (clean tree)
+matches 4ab31c2fee: passed
+```
+
+Pass the program and its arguments after `--`. The default name comes from the arguments before the first flag, such as `pnpm-db-migrate`. A custom name must start with a letter or digit and can include ASCII letters, digits, dots, underscores and hyphens.
+
+Both commands stream stdout and stderr and save them together in `attachments/output.log`. The command receives the checkout root in `LAPDOG_ROOT` and an empty temporary directory in `LAPDOG_ATTACH_DIR`. Write additional files directly into that directory. Lapdog skips oversized files with a warning. The limits are 10 MiB per log and 50 MiB total per record. All worktrees share `$(git rev-parse --git-common-dir)/lapdog/runs/<id>/`. Keep secrets out of arguments, output and attachments.
+
+A dirty run records `uncommitted changes`. A rerun uses the recorded arguments and working directory in a temporary checkout of the original commit. It leaves your current branch and edits alone. Only committed files are checked out, so dependencies may need installing. Environment variables and timeout settings are not replayed.
+
+Neither command pushes or takes a lock. Add `--status` to either command to post `lapdog/run/<name>` through an authenticated GitHub CLI. The checkout running the command must be clean and GitHub must already have the commit. The status starts as pending and ends in success or failure. Without this flag, no GitHub access is needed.
+
+The exit code follows the command. A timeout kills the process group and exits 124. Lapdog errors exit 2. Ctrl-C during execution exits 130, writes no record and changes a pending status to error.
+
 ## Configure Checks
 
 `lapdog.yml` at the repository root lists Checks under `checks`; each Check has a `name` and a shell `command`, and the name becomes the Commit Status `lapdog/<name>`. List order matters: it is the output order, and among Checks that are ready at the same time, the start order.
@@ -84,7 +109,7 @@ The Runner never prompts. If `git push` would ask for credentials, it fails at o
 
 ---
 
-## One Run at a time
+## One `lapdog checks` Run at a time
 
 The Runner takes a file lock before a Run starts and holds it until the Run exits, so two Runs — for example from two worktrees of the same repository — never overlap. A second Run prints `another lapdog Run holds <path>; waiting…` on stderr and starts when the first finishes.
 

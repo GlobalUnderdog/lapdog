@@ -12,8 +12,8 @@ export function resolveGitDir(cwd: string): Promise<string> {
 	return git(["rev-parse", "--path-format=absolute", "--git-dir"], cwd);
 }
 
-export function workingTreeStatus(): Promise<string> {
-	return git(["status", "--porcelain"]);
+export function workingTreeStatus(cwd = process.cwd()): Promise<string> {
+	return git(["status", "--porcelain"], cwd);
 }
 
 export function currentBranch(): Promise<string> {
@@ -201,4 +201,8 @@ export function extractTree(
 			},
 		);
 	});
+}
+
+export function removeWorktree(repo: string, dir: string) {
+	return worktreeGit(["worktree", "remove", "--force", dir], repo);
 }

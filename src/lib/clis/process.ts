@@ -171,3 +171,20 @@ export function commandStderr(error: unknown): string {
 export function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
+
+export function startRun(
+	argv: string[],
+	cwd: string,
+	root: string,
+	dir: string,
+) {
+	const child = spawn(argv[0], argv.slice(1), {
+		detached: true,
+		cwd,
+		stdio: ["inherit", "pipe", "pipe"],
+		env: { ...process.env, LAPDOG_ROOT: root, LAPDOG_ATTACH_DIR: dir },
+	});
+	inFlight.add(child);
+	child.once("close", () => inFlight.delete(child));
+	return child;
+}
