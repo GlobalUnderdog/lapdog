@@ -115,7 +115,7 @@ A Check whose dependency failed, timed out, or was itself blocked doesn't run: i
 Key design choices, one line each:
 
 - **Your `gh` token, no shared secret.** Statuses post through the Commit Statuses API with the login you already have; no GitHub App private key to distribute.
-- **Logs stay local, with optional cloud upload.** Full output always lives in `.git/lapdog/logs/`. When logged in with `lapdog auth login`, `lapdog checks` also uploads the Run and logs (kept for 30 days) unless `--no-upload` is passed.
+- **Logs stay local, with optional cloud upload.** Full output always lives in `.git/lapdog/logs/`. When logged in with `lapdog auth login`, `lapdog checks` uploads the Run and logs unless `--no-upload` is passed. Automatic uploads from private repos require the lapdog GitHub App.
 - **Never force-pushes.** A rejected push is the Author's to resolve; nothing runs, nothing is posted.
 - **Idempotent.** A Check is skipped only when its latest `lapdog/<check>` status on the exact SHA is `success`; a pass that a later run replaced with a failure doesn't count, other tools' statuses are ignored, and `--force` re-runs everything.
 - **Dependency-aware.** `depends_on` orders Checks; a failed dependency blocks its dependents (`blocked  depends on <names>`), and a Check that must run reruns its dependencies even if they already passed.
@@ -124,6 +124,21 @@ Key design choices, one line each:
 - **Trust, not enforcement.** Any Author with write access can post any status — this is a team-trust tool, which is why `main` stays on cloud CI.
 
 Full behavior — every option, the error table, exit codes — is specified in the [usage contract](docs/context/usage.md); the reasoning behind the architecture is in the [context doc](docs/context/base.md).
+
+## Share a commit
+
+```sh
+lapdog share                       # latest Checks and Screens for HEAD
+lapdog share --commit 3f9c2ab --json
+lapdog share list
+lapdog share revoke Pf7
+```
+
+The link shows the latest result of each Check and the latest Screens comparison for the commit. Reruns uploaded to the same workspace appear on the same link. Review logs and screenshots for secrets before sharing. Anyone with the link can open it unless the GitHub App covers a private repo, in which case readers must sign in with GitHub.
+
+Signed out, you get a 72-hour link and a **private claim URL**. Keep the claim URL and JSON output to yourself. Anyone with the claim URL can delete the results or sign in to move them into their personal workspace for 30 days. Claiming keeps the view URL and includes your existing results for the same commit.
+
+Signed in, links follow workspace retention. Use the URL or the prefix from `share list` to revoke a link. API keys need both `records:read` and `records:write`.
 
 ## Compare Storybook screenshots
 

@@ -97,6 +97,8 @@
 											"**/checks/**",
 											"**/run",
 											"**/run/**",
+											"**/share",
+											"**/share/**",
 											"**/screens",
 											"**/screens/**"
 										],
@@ -113,6 +115,7 @@
 			"includes": [
 				"src/auth/**",
 				"src/checks/**",
+				"src/share/**",
 				"src/screens/**",
 				"src/run/**"
 			],
@@ -133,6 +136,7 @@
 											"**/main.*",
 											"../checks/**",
 											"../run/**",
+											"../share/**",
 											"../screens/**",
 											"../auth/command*",
 											"../auth/run*"
@@ -165,6 +169,8 @@
 											"**/checks/**",
 											"**/run",
 											"**/run/**",
+											"**/share",
+											"**/share/**",
 											"**/screens",
 											"**/screens/**"
 										],

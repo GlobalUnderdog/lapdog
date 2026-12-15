@@ -1,3 +1,5 @@
+vi.mock("../lib/clis/gh.js", () => ({ isPublic: async () => true }));
+
 import { describe, expect, test, vi } from "vitest";
 import type { FetchLike } from "../lib/auth-client.js";
 import { prepareLogForUpload, uploadRun } from "./upload.js";

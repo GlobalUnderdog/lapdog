@@ -363,6 +363,14 @@ export async function runChecks(options: Options, ports: Ports) {
 		const result = outcome(plan, ran, info.sha);
 		for (const log of result.logs) {
 			await writeFile(join(logDir, `${log.check.name}.log`), log.log ?? "");
+			const post = result.posts.find(
+				(p) => p.context === statusContext(log.check.name),
+			);
+			if (post)
+				await writeFile(
+					join(logDir, `${log.check.name}.json`),
+					JSON.stringify({ sha: info.sha, post }),
+				);
 		}
 		let exitCode = result.exitCode;
 		if (result.message === undefined) {

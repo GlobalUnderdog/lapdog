@@ -1,3 +1,5 @@
+vi.mock("../lib/clis/gh.js", () => ({ isPublic: async () => true }));
+
 import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

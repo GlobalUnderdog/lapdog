@@ -2129,7 +2129,7 @@ exec ${REAL_GIT} "$@"
 		).toBe(true);
 	});
 
-	test("uploads Run and logs to LAPDOG_API_URL when logged in, and skips with --no-upload", async () => {
+	test("uploads logs automatically or through share, keeping temporary credentials private", async () => {
 		const repo = await makeRepo(
 			'checks:\n  - name: lint\n    command: "echo lint-output"\n  - name: unit\n    command: "echo unit-output"\n',
 		);
@@ -2153,6 +2153,8 @@ exec ${REAL_GIT} "$@"
 		const putBodies = new Map<string, string>();
 		const putAuthHeaders = new Map<string, string | undefined>();
 		let totalRequests = 0;
+		let anonymousRequests = 0;
+		let anonymousAuth: string | undefined;
 
 		const server = createServer((req, res) => {
 			totalRequests += 1;
@@ -2164,6 +2166,30 @@ exec ${REAL_GIT} "$@"
 				const port = (server.address() as AddressInfo).port;
 				const baseUrl = `http://127.0.0.1:${port}`;
 
+				if (url === "/api/v1/shares/temporary") {
+					anonymousRequests++;
+					anonymousAuth = req.headers.authorization;
+					res.setHeader("Content-Type", "application/json");
+					res.end(
+						JSON.stringify({
+							id: "45fc03eb-21b0-42d0-9fc5-d9be8847c871",
+							url: `${baseUrl}/r/view`,
+							claimUrl: `${baseUrl}/claim/keep`,
+							access: "link",
+							expiresAt: "2026-12-18T00:00:00Z",
+							uploadKey: "lpd_temporary",
+							uploadKeyExpiresAt: "2026-12-15T01:00:00Z",
+						}),
+					);
+					return;
+				}
+				if (url === "/api/v1/shares") {
+					res.writeHead(401, { "Content-Type": "application/json" });
+					res.end(
+						JSON.stringify({ code: "UNAUTHENTICATED", message: "Expired" }),
+					);
+					return;
+				}
 				if (req.method === "POST" && url === "/api/v1/runs") {
 					createAuth = req.headers.authorization;
 					createBody = JSON.parse(body);
@@ -2211,7 +2237,7 @@ exec ${REAL_GIT} "$@"
 		const runAsync = (args: string[], env: NodeJS.ProcessEnv) =>
 			new Promise<{ status: number | null; stdout: string; stderr: string }>(
 				(resolve, reject) => {
-					const child = spawn(process.execPath, [BIN, "checks", ...args], {
+					const child = spawn(process.execPath, [BIN, ...args], {
 						cwd: repo.dir,
 						env: {
 							...process.env,
@@ -2234,7 +2260,7 @@ exec ${REAL_GIT} "$@"
 			);
 
 		try {
-			const res = await runAsync([], {
+			const res = await runAsync(["checks"], {
 				LAPDOG_API_URL: apiUrl,
 				LAPDOG_TOKEN: "e2e_test_token",
 			});
@@ -2256,13 +2282,39 @@ exec ${REAL_GIT} "$@"
 
 			// --no-upload skips all cloud requests
 			const beforeCount = totalRequests;
-			const noUploadRes = await runAsync(["--force", "--no-upload"], {
+			const noUploadRes = await runAsync(["checks", "--force", "--no-upload"], {
 				LAPDOG_API_URL: apiUrl,
 				LAPDOG_TOKEN: "e2e_test_token",
 			});
 			expect(noUploadRes.status).toBe(0);
 			expect(totalRequests).toBe(beforeCount);
 			expect(noUploadRes.stdout).not.toContain("uploaded ");
+			const env = {
+				LAPDOG_API_URL: apiUrl,
+				LAPDOG_TOKEN: "",
+				XDG_CONFIG_HOME: repo.dir,
+			};
+			const shared = await runAsync(
+				["share", "--commit", repo.sha.slice(0, 7), "--json"],
+				env,
+			);
+			expect(shared.status).toBe(0);
+			expect(anonymousAuth).toBeUndefined();
+			expect(createAuth).toBe("Bearer lpd_temporary");
+			expect(shared.stdout + shared.stderr).not.toContain("lpd_temporary");
+			expect(JSON.parse(shared.stdout)).toMatchObject({
+				commit: repo.sha,
+				url: `${apiUrl}/r/view`,
+				claimUrl: `${apiUrl}/claim/keep`,
+				uploaded: { checks: ["lint", "unit"], screens: false },
+			});
+			const expired = await runAsync(["share"], {
+				...env,
+				LAPDOG_TOKEN: "expired",
+			});
+			expect(expired.status).toBe(1);
+			expect(expired.stderr).toContain("login expired");
+			expect(anonymousRequests).toBe(1);
 		} finally {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}

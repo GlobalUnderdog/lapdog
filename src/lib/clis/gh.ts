@@ -171,3 +171,17 @@ export function upsertComment(
 			]);
 	return url;
 }
+
+// Unknown visibility gets the same protection as a private repository.
+export async function isPublic(repo: string) {
+	try {
+		const { stdout } = await command(
+			["gh", "api", `repos/${repo}`, "--jq", ".visibility"],
+			process.cwd(),
+			5000,
+		);
+		return stdout.trim() === "public";
+	} catch {
+		return false;
+	}
+}

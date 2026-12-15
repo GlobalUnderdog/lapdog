@@ -67,6 +67,9 @@ export type FinalizeRunInput = z.infer<typeof FinalizeRunInputSchema>;
 export type FinalizeRunOutput = z.infer<typeof FinalizeRunOutputSchema>;
 
 const base = oc.errors({
+	GONE: { status: 410 },
+	TOO_MANY_REQUESTS: { status: 429 },
+	FORBIDDEN: { status: 403 },
 	UNAUTHENTICATED: { status: 401 },
 	NOT_FOUND: { status: 404 },
 	PAYLOAD_TOO_LARGE: { status: 413 },
@@ -106,7 +109,54 @@ export const CreateScreensInputSchema = z.object({
 		),
 });
 export type CreateScreensInput = z.infer<typeof CreateScreensInputSchema>;
+const ShareSchema = z.object({
+	id: z.uuid(),
+	url: z.url(), // https://…/r/<token>, returned only when created
+	expiresAt: z.iso.datetime(),
+	access: z.enum(["link", "github-read"]),
+});
+const ScopeInput = z.object({ repo: RepoSchema, commit: ShaSchema });
+
 export const cloudContract = {
+	shares: {
+		// Signed out: creates the temporary Workspace, its Share and an upload key.
+		createTemporary: base
+			.route({ method: "POST", path: "/shares/temporary" })
+			.input(ScopeInput)
+			.output(
+				ShareSchema.extend({
+					claimUrl: z.url(),
+					uploadKey: z.string().startsWith("lpd_"), // kept in memory, never printed
+					uploadKeyExpiresAt: z.iso.datetime(),
+				}),
+			),
+		// Signed in: `present` is what the Workspace already has for the commit.
+		create: base
+			.route({ method: "POST", path: "/shares" })
+			.input(ScopeInput)
+			.output(
+				ShareSchema.extend({
+					present: z.object({
+						checks: z.array(z.string()),
+						screens: z.boolean(),
+					}),
+				}),
+			),
+		list: base.route({ method: "GET", path: "/shares" }).output(
+			z.array(
+				ShareSchema.omit({ url: true }).extend({
+					tokenPrefix: z.string(),
+					repo: RepoSchema,
+					commit: ShaSchema,
+				}),
+			),
+		),
+		revoke: base
+			.route({ method: "POST", path: "/shares/{id}/revoke" })
+			.input(z.object({ id: z.uuid() }))
+			.output(z.object({ revokedAt: z.iso.datetime() })),
+	},
+
 	screens: {
 		create: base
 			.route({ method: "POST", path: "/screens" })

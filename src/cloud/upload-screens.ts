@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { ORPCError } from "@orpc/client";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
+import { isPublic } from "../lib/clis/gh.js";
 import { createCloudClient } from "./client.js";
 import {
 	type CreateScreensInput,
@@ -11,7 +12,7 @@ import {
 import { putBlob, type UploadRunDeps } from "./upload.js";
 
 type Story = CreateScreensInput["stories"][number];
-type Params = Omit<CreateScreensInput, "stories"> & {
+export type Params = Omit<CreateScreensInput, "stories"> & {
 	outDir: string;
 	noUpload?: boolean;
 	results: (Pick<Story, "id" | "title" | "name"> & {
@@ -66,6 +67,7 @@ export async function uploadScreens(
 		const { screens } = createCloudClient({
 			apiUrl,
 			token: auth.token,
+			requireApp: !(deps.strict || (await isPublic(record.repo))),
 			fetchImpl,
 			timeoutMs: deps.apiTimeoutMs,
 		});
@@ -109,6 +111,8 @@ export async function uploadScreens(
 				: `uploaded screens report: ${cloudUrl}`,
 		);
 	} catch (error) {
+		if (deps.strict) throw error;
+		if (error instanceof ORPCError && error.status === 412) return;
 		if (error instanceof ORPCError && error.status === 401)
 			warn(
 				"warning: lapdog login expired; run lapdog auth login to upload screenshots",

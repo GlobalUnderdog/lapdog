@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -244,6 +244,21 @@ export async function runScreens(options: Options, _ports: Ports) {
 		note = "Skipped capture because no watched files changed.";
 	}
 
+	// Keep the latest comparison independent of the user-selected output directory.
+	const snapshot = join(
+		await git.resolveGitDir(repo),
+		"lapdog",
+		"screens",
+		head,
+	);
+	await mkdir(snapshot, { recursive: true });
+	for (const story of results)
+		for (const { file } of story.images)
+			await copyFile(join(outDir, file), join(snapshot, file));
+	await writeFile(
+		join(snapshot, "report.json"),
+		JSON.stringify({ baseSha: base, headSha: head, note, results }),
+	);
 	if (!(github && pr)) {
 		await mkdir(outDir, { recursive: true });
 		const report = join(outDir, "comment.md");

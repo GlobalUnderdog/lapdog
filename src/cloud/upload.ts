@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/client";
 import type { FetchLike } from "../lib/auth-client.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
+import { isPublic } from "../lib/clis/gh.js";
 import { createCloudClient } from "./client.js";
 import { type CreateRunInput, MAX_LOG_BYTES } from "./contract.js";
 
@@ -28,6 +29,7 @@ export interface UploadRunParams {
 }
 
 export interface UploadRunDeps {
+	strict?: boolean;
 	apiUrl?: string;
 	resolveToken?: (
 		apiUrl: string,
@@ -228,6 +230,7 @@ export async function uploadRun(
 	const client = createCloudClient({
 		apiUrl,
 		token: auth.token,
+		requireApp: !(deps.strict || (await isPublic(params.repo))),
 		fetchImpl,
 		timeoutMs: apiTimeoutMs,
 	});
@@ -241,6 +244,8 @@ export async function uploadRun(
 			checks,
 		});
 	} catch (error) {
+		if (deps.strict) throw error;
+		if (error instanceof ORPCError && error.status === 412) return;
 		reportApiError(error, "could not upload logs", sha7, stderr);
 		return;
 	}
@@ -250,7 +255,11 @@ export async function uploadRun(
 		if (!body) {
 			continue;
 		}
-		await putBlob(upload.uploadUrl, body, fetchImpl, putTimeoutMs);
+		if (
+			!(await putBlob(upload.uploadUrl, body, fetchImpl, putTimeoutMs)) &&
+			deps.strict
+		)
+			throw new Error("Log upload failed");
 	}
 
 	let finalized: Awaited<ReturnType<typeof client.runs.finalize>>;

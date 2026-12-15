@@ -9,7 +9,8 @@ export type CloudClient = ContractRouterClient<CloudContract>;
 
 export interface CreateCloudClientOptions {
 	apiUrl: string;
-	token: string;
+	token?: string;
+	requireApp?: boolean;
 	fetchImpl?: FetchLike;
 	timeoutMs?: number;
 }
@@ -17,15 +18,20 @@ export interface CreateCloudClientOptions {
 export function createCloudClient({
 	apiUrl,
 	token,
+	requireApp,
 	fetchImpl = fetch,
 	timeoutMs = 30_000,
 }: CreateCloudClientOptions): CloudClient {
 	const base = normalizeApiUrl(apiUrl);
 	const link = new OpenAPILink(cloudContract, {
 		url: `${base}/api/v1`,
-		headers: () => ({
-			Authorization: `Bearer ${token}`,
-		}),
+		headers: () =>
+			token
+				? {
+						Authorization: `Bearer ${token}`,
+						...(requireApp ? { "x-lapdog-require-app": "1" } : {}),
+					}
+				: {},
 		fetch: (request, init) => {
 			const timeoutSignal = AbortSignal.timeout(timeoutMs);
 			const signal = request.signal
