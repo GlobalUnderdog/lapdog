@@ -35,18 +35,22 @@ async function manage(value?: string) {
 	if (value === undefined) {
 		for (const l of links)
 			console.log(
-				`${l.tokenPrefix}…  ${l.commit.slice(0, 7)}  ${l.repo}  expires ${l.expiresAt.slice(0, 10)}  ${audience(l)}`,
+				`${l.url}  ${l.commit.slice(0, 7)}  ${l.repo}  expires ${l.expiresAt.slice(0, 10)}  ${audience(l)}`,
 			);
 		return;
 	}
-	const prefix =
-		value.match(/^https?:\/\/[^/]+\/r\/([\w-]{22})$/)?.[1]?.slice(0, 3) ??
-		value.replace(/…$/, "");
-	const matches = links.filter((l) => l.tokenPrefix === prefix);
+	const exactToken = value.match(/^https?:\/\/[^/]+\/r\/([\w-]{22})$/)?.[1];
+	const prefix = value.replace(/…$/, "");
+	const matches = links.filter((l) => {
+		const token = l.url.match(/\/r\/([\w-]{22})$/)?.[1];
+		if (!token) return false;
+		if (exactToken) return token === exactToken;
+		return prefix.length > 0 && token.startsWith(prefix);
+	});
 	if (matches.length !== 1)
-		throw new Refused("unknown or ambiguous share prefix");
+		throw new Refused("unknown or ambiguous share link");
 	await shares.revoke({ id: matches[0].id });
-	console.log(`revoked ${prefix}…`);
+	console.log(`revoked ${matches[0].url}`);
 }
 
 async function publish({

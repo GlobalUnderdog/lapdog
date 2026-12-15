@@ -111,7 +111,7 @@ export const CreateScreensInputSchema = z.object({
 export type CreateScreensInput = z.infer<typeof CreateScreensInputSchema>;
 const ShareSchema = z.object({
 	id: z.uuid(),
-	url: z.url(), // https://…/r/<token>, returned only when created
+	url: z.url(), // https://…/r/<token>
 	expiresAt: z.iso.datetime(),
 	access: z.enum(["link", "github-read"]),
 });
@@ -142,15 +142,24 @@ export const cloudContract = {
 					}),
 				}),
 			),
-		list: base.route({ method: "GET", path: "/shares" }).output(
-			z.array(
-				ShareSchema.omit({ url: true }).extend({
-					tokenPrefix: z.string(),
-					repo: RepoSchema,
-					commit: ShaSchema,
-				}),
+		list: base
+			.route({ method: "GET", path: "/shares" })
+			.input(
+				z
+					.object({
+						repo: RepoSchema.optional(),
+						commit: ShaSchema.optional(),
+					})
+					.optional(),
+			)
+			.output(
+				z.array(
+					ShareSchema.extend({
+						repo: RepoSchema,
+						commit: ShaSchema,
+					}),
+				),
 			),
-		),
 		revoke: base
 			.route({ method: "POST", path: "/shares/{id}/revoke" })
 			.input(z.object({ id: z.uuid() }))
