@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
+import { DEFAULT_STATUS_URL } from "../../core/status.js";
 import { command, commandStderr } from "./process.js";
 
 export type GitHubRepo = { owner: string; name: string };
@@ -32,7 +33,13 @@ export async function createCommitStatus(
 		state,
 		context,
 		description,
-	}: { state: string; context: string; description: string },
+		targetUrl,
+	}: {
+		state: string;
+		context: string;
+		description: string;
+		targetUrl?: string;
+	},
 	timeout: number,
 ): Promise<void> {
 	await command(
@@ -46,6 +53,8 @@ export async function createCommitStatus(
 			`context=${context}`,
 			"-f",
 			`description=${description}`,
+			"-f",
+			`target_url=${targetUrl ?? DEFAULT_STATUS_URL}`,
 		],
 		process.cwd(),
 		timeout,
@@ -131,6 +140,35 @@ export async function uploadPngAttachments(
 	return urls;
 }
 
+function listMarkerCommentIds(
+	repo: GitHubRepo,
+	pr: number,
+	marker: string,
+): string[] {
+	const base = `repos/${repo.owner}/${repo.name}`;
+	return gh([
+		"api",
+		"--paginate",
+		`${base}/issues/${pr}/comments`,
+		"--jq",
+		`.[] | select(.body | contains(${JSON.stringify(marker)})) | .id`,
+	])
+		.split("\n")
+		.filter(Boolean);
+}
+
+/** Deletes all PR comments carrying `marker`. */
+export function deleteMarkerComments(
+	repo: GitHubRepo,
+	pr: number,
+	marker: string,
+): void {
+	const base = `repos/${repo.owner}/${repo.name}`;
+	for (const id of listMarkerCommentIds(repo, pr, marker)) {
+		gh(["api", "-X", "DELETE", `${base}/issues/comments/${id}`]);
+	}
+}
+
 /** Edits the PR comment that carries the marker, or creates it. */
 export function upsertComment(
 	repo: GitHubRepo,
@@ -139,37 +177,55 @@ export function upsertComment(
 	marker: string,
 ): string {
 	const base = `repos/${repo.owner}/${repo.name}`;
-	const existing = gh([
+	const existing = listMarkerCommentIds(repo, pr, marker)[0];
+	if (existing) {
+		return gh([
+			"api",
+			"-X",
+			"PATCH",
+			`${base}/issues/comments/${existing}`,
+			"-f",
+			`body=${body}`,
+			"--jq",
+			".html_url",
+		]);
+	}
+	const createdUrl = gh([
 		"api",
-		"--paginate",
+		"-X",
+		"POST",
 		`${base}/issues/${pr}/comments`,
+		"-f",
+		`body=${body}`,
 		"--jq",
-		`.[] | select(.body | contains(${JSON.stringify(marker)})) | .id`,
-	])
-		.split("\n")
-		.filter(Boolean)[0];
-	const url = existing
-		? gh([
-				"api",
-				"-X",
-				"PATCH",
-				`${base}/issues/comments/${existing}`,
-				"-f",
-				`body=${body}`,
-				"--jq",
-				".html_url",
-			])
-		: gh([
-				"api",
-				"-X",
-				"POST",
-				`${base}/issues/${pr}/comments`,
-				"-f",
-				`body=${body}`,
-				"--jq",
-				".html_url",
-			]);
-	return url;
+		".html_url",
+	]);
+	// If checks and screens raced and both created a comment, keep the oldest
+	// and delete the newer duplicate(s).
+	const after = listMarkerCommentIds(repo, pr, marker).sort(
+		(a, b) => Number(a) - Number(b),
+	);
+	if (after.length > 1) {
+		const [keeper, ...duplicates] = after;
+		for (const dup of duplicates) {
+			try {
+				gh(["api", "-X", "DELETE", `${base}/issues/comments/${dup}`]);
+			} catch {
+				/* another concurrent process may have deleted it */
+			}
+		}
+		return gh([
+			"api",
+			"-X",
+			"PATCH",
+			`${base}/issues/comments/${keeper}`,
+			"-f",
+			`body=${body}`,
+			"--jq",
+			".html_url",
+		]);
+	}
+	return createdUrl;
 }
 
 // Unknown visibility gets the same protection as a private repository.

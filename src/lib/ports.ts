@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import type { Ports, RunPorts } from "../core/ports.js";
 import * as git from "./clis/git.js";
 import { execute, temporary } from "./execute.js";
+import { repoSlug } from "./git.js";
 import { publishStatus } from "./github.js";
 import { localStore } from "./local-store.js";
 
@@ -23,6 +24,7 @@ export async function runPorts(signal: AbortSignal): Promise<RunPorts> {
 		temporary,
 		log: console.error,
 		postStatus: publishStatus,
+		repo: repoSlug,
 		commit: git.headCommit,
 		status: git.workingTreeStatus,
 		add: git.addDetachedWorktree,

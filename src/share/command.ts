@@ -4,6 +4,7 @@ import { type CloudClient, createCloudClient } from "../cloud/client.js";
 import { RepoSchema, ShaSchema } from "../cloud/contract.js";
 import { uploadRun } from "../cloud/upload.js";
 import { uploadScreens } from "../cloud/upload-screens.js";
+import { renderShareMarkdown, type ShareBadgeRecord } from "../core/comment.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
 import { headBranch, resolveCommit } from "../lib/clis/git.js";
 import { repoSlug } from "../lib/git.js";
@@ -33,10 +34,14 @@ async function manage(value?: string) {
 	const { shares } = createCloudClient({ apiUrl, token: auth.token });
 	const links = await shares.list();
 	if (value === undefined) {
-		for (const l of links)
+		for (const l of links) {
+			const expiry = l.expiresAt
+				? `expires ${l.expiresAt.slice(0, 10)}`
+				: "never expires";
 			console.log(
-				`${l.url}  ${l.commit.slice(0, 7)}  ${l.repo}  expires ${l.expiresAt.slice(0, 10)}  ${audience(l)}`,
+				`${l.url}  ${l.commit.slice(0, 7)}  ${l.repo}  ${expiry}  ${audience(l)}`,
 			);
+		}
 		return;
 	}
 	const exactToken = value.match(/^https?:\/\/[^/]+\/r\/([\w-]{22})$/)?.[1];
@@ -56,9 +61,11 @@ async function manage(value?: string) {
 async function publish({
 	commit: ref,
 	json,
+	markdown,
 }: {
 	commit: string;
 	json?: boolean;
+	markdown?: boolean;
 }) {
 	const cwd = process.cwd();
 	const commit = ShaSchema.parse(
@@ -88,8 +95,9 @@ async function publish({
 		? await shares.create({ repo, commit })
 		: await shares.createTemporary({ repo, commit });
 	const present =
-		"present" in link ? link.present : { checks: [], screens: false };
-	const checks = local.checks.filter((c) => !present.checks.includes(c.name));
+		"present" in link ? link.present : { checks: [], screens: null };
+	const presentCheckNames = new Set(present.checks.map((c) => c.name));
+	const checks = local.checks.filter((c) => !presentCheckNames.has(c.name));
 	const screens = present.screens ? undefined : local.screens;
 	const uploaded = { checks: checks.map((c) => c.name), screens: !!screens };
 	const deps = {
@@ -104,6 +112,8 @@ async function publish({
 			throw new Refused("could not upload results");
 		},
 	};
+	let uploadedRunId: string | undefined;
+	let uploadedScreensId: string | undefined;
 	try {
 		if (!(hasLocal || present.screens) && present.checks.length === 0)
 			throw empty;
@@ -111,8 +121,8 @@ async function publish({
 			console.error(
 				`uploading ${checks.length} Check logs and ${screens ? 1 : 0} screens comparisons for ${short}`,
 			);
-		if (checks.length > 0)
-			await uploadRun(
+		if (checks.length > 0) {
+			const res = await uploadRun(
 				{
 					repo,
 					branch,
@@ -127,7 +137,12 @@ async function publish({
 				},
 				deps,
 			);
-		if (screens) await uploadScreens({ ...screens, repo, branch }, deps);
+			uploadedRunId = res?.id;
+		}
+		if (screens) {
+			const res = await uploadScreens({ ...screens, repo, branch }, deps);
+			uploadedScreensId = res?.id;
+		}
 	} catch (error) {
 		if (auth) await shares.revoke({ id: link.id }).catch(() => undefined);
 		throw error;
@@ -148,21 +163,77 @@ async function publish({
 		);
 		return;
 	}
-	console.log(`shared the latest results for ${short}: ${url}`);
-	const days = Math.round((Date.parse(expiresAt) - Date.now()) / 86400000);
-	console.log(
-		`${audience({ repo, access })} can open it until ${expiresAt.slice(0, 16).replace("T", " ")} UTC (${claimUrl ? "72 hours" : `${days} days`})`,
-	);
-	if (claimUrl) console.log(`to keep it 30 days, open ${claimUrl} and sign in`);
+	const statusOut = markdown ? console.error : console.log;
+	statusOut(`shared the latest results for ${short}: ${url}`);
+	if (expiresAt) {
+		const days = Math.round((Date.parse(expiresAt) - Date.now()) / 86400000);
+		statusOut(
+			`${audience({ repo, access })} can open it until ${expiresAt.slice(0, 16).replace("T", " ")} UTC (${claimUrl ? "72 hours" : `${days} days`})`,
+		);
+	} else {
+		statusOut(`${audience({ repo, access })} can open it (never expires)`);
+	}
+	if (claimUrl) statusOut(`to keep it 30 days, open ${claimUrl} and sign in`);
+
+	if (markdown) {
+		const checkRecords = new Map<string, ShareBadgeRecord>();
+		for (const c of present.checks) {
+			checkRecords.set(c.name, {
+				kind: "check",
+				name: c.name,
+				runId: c.runId,
+				state: c.state,
+			});
+		}
+		if (uploadedRunId) {
+			for (const c of checks) {
+				if (c.post.state === "success" || c.post.state === "failure") {
+					checkRecords.set(c.name, {
+						kind: "check",
+						name: c.name,
+						runId: uploadedRunId,
+						state: c.post.state,
+					});
+				}
+			}
+		}
+		const records: ShareBadgeRecord[] = [...checkRecords.entries()]
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([, rec]) => rec);
+		if (present.screens) {
+			records.push({
+				kind: "screens",
+				id: present.screens.id,
+				changedCount: present.screens.changedCount,
+			});
+		} else if (uploadedScreensId && screens) {
+			records.push({
+				kind: "screens",
+				id: uploadedScreensId,
+				changedCount: screens.results.length,
+			});
+		}
+		console.log(
+			renderShareMarkdown({
+				shareUrl: url,
+				repo,
+				commit,
+				records,
+			}),
+		);
+	}
 }
 export function configureShare(command: Command) {
 	command
 		.description("Share the latest results for a commit")
 		.option("--commit <ref>", "commit to share", "HEAD")
 		.option("--json", "print the link as JSON")
+		.option("--markdown", "print Badge markdown for a pull request comment")
 		.action(async (options) => {
 			if (!options.commit || options.commit.startsWith("-"))
 				command.error("invalid commit", { exitCode: 2 });
+			if (options.json && options.markdown)
+				command.error("use --json or --markdown, not both", { exitCode: 2 });
 			await publish(options).catch(fail);
 		});
 	command

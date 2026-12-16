@@ -135,13 +135,14 @@ test("the report uses config order and posts path skips before completed Checks"
 		"lapdog/lint",
 	]);
 	expect(
-		postingOutcome(report, sha, {
+		postingOutcome(report, "sam/parser", sha, {
 			posted: 2,
 			pendingFailures: 0,
 			finalFailures: 1,
 		}),
 	).toEqual({
-		message: "\nposted 2 Commit Statuses to abcdef1; 1 of 3 Checks failed",
+		message:
+			"\nposted 2 Commit Statuses to sam/parser abcdef1; 1 of 3 Checks failed",
 		exitCode: 1,
 	});
 });
@@ -153,7 +154,8 @@ test.each([
 		pendingFailures: 0,
 		finalFailures: 0,
 		exitCode: 0,
-		message: "\nposted 1 Commit Status to abcdef1; all 1 Checks passed",
+		message:
+			"\nposted 1 Commit Status to sam/parser abcdef1; all 1 Checks passed",
 	},
 	{
 		rule: "a failed pending post fails a passing Run",
@@ -161,7 +163,8 @@ test.each([
 		pendingFailures: 1,
 		finalFailures: 0,
 		exitCode: 1,
-		message: "\nposted 1 Commit Status to abcdef1; all 1 Checks passed",
+		message:
+			"\nposted 1 Commit Status to sam/parser abcdef1; all 1 Checks passed",
 	},
 	{
 		rule: "when every final post fails there is no posted-status message",
@@ -184,7 +187,10 @@ test.each([
 		sha,
 	);
 
-	expect(postingOutcome(report, sha, posting)).toEqual({ exitCode, message });
+	expect(postingOutcome(report, "sam/parser", sha, posting)).toEqual({
+		exitCode,
+		message,
+	});
 });
 
 test("shutdown posts only recorded completions and successfully announced unfinished Checks", () => {

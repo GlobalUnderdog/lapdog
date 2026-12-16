@@ -1,11 +1,15 @@
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { type CommentScreens, LAPDOG_COMMENT_MARKER } from "../core/comment.js";
 import {
+	deleteMarkerComments,
 	type GitHubRepo,
 	uploadPngAttachments,
 	upsertComment,
 } from "../lib/clis/gh.js";
+import { buildPrComment } from "../lib/pr-comment.js";
 import type { StoryResult } from "./compare.js";
-import { buildReport, MARKER } from "./report.js";
+import { MARKER as LEGACY_MARKER } from "./report.js";
 
 /** `owner/name` of the `origin` remote (https or ssh URL). */
 export function parseGitHubRemote(url: string): GitHubRepo {
@@ -22,6 +26,8 @@ export async function publishReport(
 		head: string;
 		results: StoryResult[];
 		outDir: string;
+		snapshotDir?: string;
+		storybookConfig?: string;
 		note?: string;
 		cloudUrl?: string;
 	},
@@ -32,17 +38,47 @@ export async function publishReport(
 		images.map(({ file }) => imagePath(file)),
 	);
 	const urls = await uploadPngAttachments(repo, files);
-	const body = buildReport(
-		base,
-		head,
-		results,
-		(file) => {
+	const fileUrlMap: Record<string, string> = {};
+	for (const story of results) {
+		for (const { file } of story.images) {
 			const url = urls.get(imagePath(file));
 			if (!url) throw new Error(`Missing GitHub attachment for ${file}`);
-			return url;
-		},
+			fileUrlMap[file] = url;
+		}
+	}
+	const storybookConfig = report.storybookConfig ?? ".storybook";
+	if (report.snapshotDir) {
+		await writeFile(
+			join(report.snapshotDir, "attachments.json"),
+			JSON.stringify({
+				urls: fileUrlMap,
+				cloudUrl: report.cloudUrl,
+				storybookConfig,
+			}),
+		);
+	}
+	const screensSection: CommentScreens = {
+		context: `lapdog/screens/${storybookConfig}`,
+		baseSha: base,
+		headSha: head,
 		note,
-		report.cloudUrl,
-	);
-	return upsertComment(repo, pr, body, MARKER);
+		cloudUrl: report.cloudUrl,
+		stories: results.map((story) => ({
+			title: story.title,
+			name: story.name,
+			status: story.status,
+			images: story.images.map(({ label, file }) => ({
+				label,
+				url: fileUrlMap[file],
+			})),
+		})),
+	};
+	const body = await buildPrComment(head, screensSection);
+	const commentUrl = upsertComment(repo, pr, body, LAPDOG_COMMENT_MARKER);
+	try {
+		deleteMarkerComments(repo, pr, LEGACY_MARKER);
+	} catch {
+		/* best-effort cleanup of legacy comment */
+	}
+	return commentUrl;
 }

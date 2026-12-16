@@ -2,7 +2,10 @@ export type StatusPost = {
 	context: string;
 	state: "pending" | "success" | "failure" | "error";
 	description: string;
+	targetUrl?: string;
 };
+
+export const DEFAULT_STATUS_URL = "https://lapdog.globalunderdog.com";
 
 export const STATUS_PREFIX = "lapdog/";
 

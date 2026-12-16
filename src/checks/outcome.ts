@@ -66,6 +66,7 @@ export function outcome(plan: Plan, results: Result[], sha: string) {
 
 export function postingOutcome(
 	run: Pick<ReturnType<typeof outcome>, "selected" | "failures" | "exitCode">,
+	repo: string,
 	sha: string,
 	{
 		posted,
@@ -83,7 +84,7 @@ export function postingOutcome(
 	return {
 		message:
 			posted > 0
-				? `\nposted ${posted} Commit Status${posted === 1 ? "" : "es"} to ${sha.slice(0, 7)}; ${totals}`
+				? `\nposted ${posted} Commit Status${posted === 1 ? "" : "es"} to ${repo} ${sha.slice(0, 7)}; ${totals}`
 				: undefined,
 		exitCode: pendingFailures > 0 || finalFailures > 0 ? 1 : run.exitCode,
 	};

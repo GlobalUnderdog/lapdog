@@ -100,7 +100,9 @@
 											"**/share",
 											"**/share/**",
 											"**/screens",
-											"**/screens/**"
+											"**/screens/**",
+											"**/summary",
+											"**/summary/**"
 										],
 										"message": "Adapters cannot import Producers or main. Move shared rules to src/core and pass policy decisions as arguments."
 									}
@@ -117,7 +119,8 @@
 				"src/checks/**",
 				"src/share/**",
 				"src/screens/**",
-				"src/run/**"
+				"src/run/**",
+				"src/summary/**"
 			],
 			"linter": {
 				"rules": {
@@ -138,6 +141,7 @@
 											"../run/**",
 											"../share/**",
 											"../screens/**",
+											"../summary/**",
 											"../auth/command*",
 											"../auth/run*"
 										],
@@ -172,7 +176,9 @@
 											"**/share",
 											"**/share/**",
 											"**/screens",
-											"**/screens/**"
+											"**/screens/**",
+											"**/summary",
+											"**/summary/**"
 										],
 										"message": "Adapters cannot import Producers or main. Move shared rules to src/core and pass policy decisions as arguments."
 									}

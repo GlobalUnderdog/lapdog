@@ -17,7 +17,14 @@ export type Options = { status?: boolean; timeout?: number };
 export async function run(
 	ports: Pick<
 		RunPorts,
-		"now" | "signal" | "status" | "execute" | "store" | "postStatus" | "log"
+		| "now"
+		| "signal"
+		| "status"
+		| "execute"
+		| "store"
+		| "postStatus"
+		| "repo"
+		| "log"
 	>,
 	root: string,
 	request: Request,
@@ -59,6 +66,11 @@ export async function run(
 			);
 		throw error;
 	}
-	if (options.status) await ports.postStatus(resultPost(record), commit);
+	if (options.status) {
+		await ports.postStatus(resultPost(record), commit);
+		ports.log(
+			`posted 1 Commit Status to ${await ports.repo()} ${commit.slice(0, 7)}`,
+		);
+	}
 	return record;
 }

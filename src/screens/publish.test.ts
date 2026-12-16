@@ -1,11 +1,17 @@
 import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
-import { uploadPngAttachments, upsertComment } from "../lib/clis/gh.js";
+import { LAPDOG_COMMENT_MARKER } from "../core/comment.js";
+import {
+	deleteMarkerComments,
+	uploadPngAttachments,
+	upsertComment,
+} from "../lib/clis/gh.js";
 import type { StoryResult } from "./compare.js";
 import { publishReport } from "./publish.js";
-import { MARKER } from "./report.js";
+import { MARKER as LEGACY_MARKER } from "./report.js";
 
 vi.mock("../lib/clis/gh.js", () => ({
+	deleteMarkerComments: vi.fn(),
 	uploadPngAttachments: vi.fn(),
 	upsertComment: vi.fn(),
 }));
@@ -34,7 +40,7 @@ beforeEach(() => {
 	vi.resetAllMocks();
 });
 
-it("publishes native attachment URLs in the marked report", async () => {
+it("publishes native attachment URLs in the unified lapdog comment and cleans legacy marker", async () => {
 	const urls = files.map(
 		(_, index) => `https://github.com/user-attachments/assets/image-${index}`,
 	);
@@ -50,10 +56,16 @@ it("publishes native attachment URLs in the marked report", async () => {
 	expect(upsertComment).toHaveBeenCalledExactlyOnceWith(
 		repo,
 		7,
-		expect.stringContaining(MARKER),
-		MARKER,
+		expect.stringContaining(LAPDOG_COMMENT_MARKER),
+		LAPDOG_COMMENT_MARKER,
+	);
+	expect(deleteMarkerComments).toHaveBeenCalledExactlyOnceWith(
+		repo,
+		7,
+		LEGACY_MARKER,
 	);
 	const body = vi.mocked(upsertComment).mock.calls[0][2];
+	expect(body).toContain("- ❌ `lapdog/screens/.storybook` 1 changed");
 	expect(body).toContain(`[![Before](${urls[0]})](${urls[0]})`);
 	expect(body).toContain(`[![After](${urls[1]})](${urls[1]})`);
 	expect(body).toContain(

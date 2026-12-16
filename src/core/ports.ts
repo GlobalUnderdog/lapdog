@@ -16,6 +16,7 @@ export interface RunPorts extends Ports {
 	store: RecordStore;
 	log(message: string): void;
 	postStatus(post: StatusPost, commit: string): Promise<void>;
+	repo(): Promise<string>;
 	commit(): Promise<string>;
 	status(root: string): Promise<string>;
 	execute(

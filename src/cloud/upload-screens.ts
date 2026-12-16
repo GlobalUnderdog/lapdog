@@ -55,10 +55,10 @@ async function prepareStories(
 export async function uploadScreens(
 	{ outDir, noUpload, results, ...record }: Params,
 	deps: Omit<UploadRunDeps, "maxLogBytes"> = {},
-): Promise<string | undefined> {
+): Promise<{ id: string; url: string } | undefined> {
 	if (noUpload) return;
 	const warn = deps.stderr ?? console.error;
-	let cloudUrl: string | undefined;
+	let uploaded: { id: string; url: string } | undefined;
 	try {
 		const apiUrl = deps.apiUrl ?? resolveApiUrl();
 		const auth = await (deps.resolveToken ?? resolveToken)(apiUrl);
@@ -73,7 +73,7 @@ export async function uploadScreens(
 		});
 		const { files, stories } = await prepareStories(outDir, results, warn);
 		const created = await screens.create({ ...record, stories });
-		cloudUrl = created.url;
+		uploaded = { id: created.id, url: created.url };
 		const failed = new Set<string>();
 		const queue = created.uploads.values();
 		async function worker() {
@@ -107,8 +107,8 @@ export async function uploadScreens(
 		const count = created.uploads.length - missing.length;
 		(deps.stdout ?? console.log)(
 			count
-				? `uploaded ${count} screenshots: ${cloudUrl}`
-				: `uploaded screens report: ${cloudUrl}`,
+				? `uploaded ${count} screenshots: ${uploaded.url}`
+				: `uploaded screens report: ${uploaded.url}`,
 		);
 	} catch (error) {
 		if (deps.strict) throw error;
@@ -119,8 +119,8 @@ export async function uploadScreens(
 			);
 		else
 			warn(
-				`warning: could not ${cloudUrl ? "finalize" : "upload"} screenshots (${error instanceof Error ? error.message : String(error)})`,
+				`warning: could not ${uploaded ? "finalize" : "upload"} screenshots (${error instanceof Error ? error.message : String(error)})`,
 			);
 	}
-	return cloudUrl;
+	return uploaded;
 }

@@ -84,7 +84,7 @@ test("uploads four PNGs at a time, accepts existing blobs and finalizes after fa
 	};
 	expect(
 		await uploadScreens({ ...record, results, outDir }, { ...deps, fetchImpl }),
-	).toBe(url);
+	).toEqual({ id: "abc", url });
 	expect(payload).toEqual({
 		...record,
 		stories: results.map(({ id, title, name }) => ({
@@ -124,7 +124,7 @@ test("skips oversized files and returns the link even when finalize fails", asyn
 	};
 	expect(
 		await uploadScreens({ ...record, results, outDir }, { ...deps, fetchImpl }),
-	).toBe(url);
+	).toEqual({ id: "abc", url });
 	expect(JSON.stringify(payload)).not.toContain("diffBytes");
 	expect(deps.stderr).toHaveBeenCalledWith(expect.stringContaining("10 MB"));
 	expect(deps.stderr).toHaveBeenCalledWith(expect.stringContaining("finalize"));

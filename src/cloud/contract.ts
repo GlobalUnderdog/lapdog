@@ -112,8 +112,18 @@ export type CreateScreensInput = z.infer<typeof CreateScreensInputSchema>;
 const ShareSchema = z.object({
 	id: z.uuid(),
 	url: z.url(), // https://…/r/<token>
-	expiresAt: z.iso.datetime(),
+	expiresAt: z.iso.datetime().nullable(),
 	access: z.enum(["link", "github-read"]),
+});
+const PresentCheckSchema = z.object({
+	name: z.string(),
+	runId: z.string(),
+	state: CheckStateSchema,
+	description: z.string(),
+});
+const PresentScreensSchema = z.object({
+	id: z.string(),
+	changedCount: z.number().int().nonnegative(),
 });
 const ScopeInput = z.object({ repo: RepoSchema, commit: ShaSchema });
 
@@ -137,8 +147,8 @@ export const cloudContract = {
 			.output(
 				ShareSchema.extend({
 					present: z.object({
-						checks: z.array(z.string()),
-						screens: z.boolean(),
+						checks: z.array(PresentCheckSchema),
+						screens: PresentScreensSchema.nullable(),
 					}),
 				}),
 			),

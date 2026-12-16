@@ -6,6 +6,7 @@ import { configureChecks } from "./checks/command.js";
 import { configureRerun, configureRun } from "./run/command.js";
 import { configureScreens } from "./screens/command.js";
 import { configureShare } from "./share/command.js";
+import { configureSummary } from "./summary/command.js";
 
 export async function main() {
 	const { version } = packageJson;
@@ -21,6 +22,7 @@ export async function main() {
 	configureChecks(program.command("checks"), version);
 	configureScreens(program.command("screens"));
 	configureShare(program.command("share"));
+	configureSummary(program.command("summary"));
 
 	try {
 		await program.parseAsync();

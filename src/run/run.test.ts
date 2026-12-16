@@ -38,6 +38,7 @@ test("rejects unsupported record versions before replay", () => {
 test("uses the injected clock, command, store and status ports", async () => {
 	const postStatus = vi.fn().mockResolvedValue(undefined);
 	const write = vi.fn().mockReturnValue("abc");
+	const log = vi.fn();
 	const { name, command, commit } = record;
 	const result = await run(
 		{
@@ -50,7 +51,8 @@ test("uses the injected clock, command, store and status ports", async () => {
 			execute: () => Promise.resolve({ exitCode: 0, files: [] }),
 			store: { write, read: vi.fn() },
 			postStatus,
-			log: vi.fn(),
+			repo: () => Promise.resolve("sam/parser"),
+			log,
 		},
 		"/repo",
 		{ name, command, commit },
@@ -58,6 +60,9 @@ test("uses the injected clock, command, store and status ports", async () => {
 	);
 	expect(result).toEqual({ ...record, durationMs: 2000 });
 	expect(write).toHaveBeenCalledWith(result, []);
+	expect(log).toHaveBeenCalledWith(
+		`posted 1 Commit Status to sam/parser ${commit.slice(0, 7)}`,
+	);
 	expect(postStatus.mock.calls).toEqual([
 		[
 			{

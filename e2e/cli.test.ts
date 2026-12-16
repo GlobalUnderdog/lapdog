@@ -607,7 +607,7 @@ exec ${REAL_GIT} "$@"
 			`full log: .git/lapdog/logs/${repo.sha.slice(0, 7)}/fail.log`,
 		);
 		expect(result.stdout).toContain(
-			`posted 3 Commit Statuses to ${repo.sha.slice(0, 7)}; 2 of 3 Checks failed`,
+			`posted 3 Commit Statuses to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; 2 of 3 Checks failed`,
 		);
 		const posts = await readFile(postLog, "utf8");
 		expect(posts).toContain("description=passed in 1s");
@@ -635,7 +635,7 @@ exec ${REAL_GIT} "$@"
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("unit   skipped  already passed");
 		expect(result.stdout).toContain(
-			`posted 1 Commit Status to ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
+			`posted 1 Commit Status to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
 		result = runChecks(repo, [], {
 			GH_STATUSES:
@@ -860,7 +860,7 @@ exec ${REAL_GIT} "$@"
 		// The denominator is the selection (2), never the config (3), and one
 		// post reads in the singular.
 		expect(result.stdout).toContain(
-			`posted 1 Commit Status to ${repo.sha.slice(0, 7)}; 1 of 2 Checks failed`,
+			`posted 1 Commit Status to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; 1 of 2 Checks failed`,
 		);
 		expect(result.stdout).not.toContain("1 of 3");
 	});
@@ -1712,7 +1712,7 @@ exec ${REAL_GIT} "$@"
 		});
 		expect(result.status).toBe(1);
 		expect(result.stdout).toContain(
-			`posted 1 Commit Status to ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
+			`posted 1 Commit Status to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
 		expect(result.stderr).toContain(
 			"error: failed to post Commit Status lapdog/b to GitHub; run gh auth login, then lapdog checks",

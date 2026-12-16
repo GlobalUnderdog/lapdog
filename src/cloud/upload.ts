@@ -197,7 +197,7 @@ function reportApiError(
 export async function uploadRun(
 	params: UploadRunParams,
 	deps: UploadRunDeps = {},
-): Promise<void> {
+): Promise<{ id: string; url: string } | undefined> {
 	if (params.noUpload || params.posts.length === 0) {
 		return;
 	}
@@ -283,4 +283,5 @@ export async function uploadRun(
 	stdout(
 		`uploaded ${uploadedCount} log${uploadedCount === 1 ? "" : "s"}: ${created.url}`,
 	);
+	return { id: created.id, url: created.url };
 }

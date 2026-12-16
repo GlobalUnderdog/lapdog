@@ -257,7 +257,13 @@ export async function runScreens(options: Options, _ports: Ports) {
 			await copyFile(join(outDir, file), join(snapshot, file));
 	await writeFile(
 		join(snapshot, "report.json"),
-		JSON.stringify({ baseSha: base, headSha: head, note, results }),
+		JSON.stringify({
+			baseSha: base,
+			headSha: head,
+			note,
+			storybookConfig: storybook.config,
+			results,
+		}),
 	);
 	if (!(github && pr)) {
 		await mkdir(outDir, { recursive: true });
@@ -270,7 +276,7 @@ export async function runScreens(options: Options, _ports: Ports) {
 		return;
 	}
 
-	const cloudUrl = await uploadScreens({
+	const uploaded = await uploadScreens({
 		repo: `${github.owner}/${github.name}`,
 		branch,
 		baseSha: base,
@@ -281,11 +287,13 @@ export async function runScreens(options: Options, _ports: Ports) {
 		noUpload: options.upload === false,
 	});
 	const comment = await publishReport(github, pr, {
-		cloudUrl,
+		cloudUrl: uploaded?.url,
 		base,
 		head,
 		results,
 		outDir,
+		snapshotDir: snapshot,
+		storybookConfig: storybook.config,
 		note,
 	});
 	log(`comment: ${comment}`);

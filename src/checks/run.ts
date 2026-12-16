@@ -20,6 +20,7 @@ import {
 import { changedFiles, push, repoSlug, resolveGitDir } from "../lib/git.js";
 import { postStatus, statuses } from "../lib/github.js";
 import { lockAndReExec } from "../lib/lock.js";
+import { postPrComment } from "../lib/pr-comment.js";
 import {
 	killRunningChecks,
 	type PostedResult,
@@ -382,7 +383,8 @@ export async function runChecks(options: Options, ports: Ports) {
 			);
 			const posted = posts.filter(Boolean).length;
 			state.phase = "done";
-			const summary = postingOutcome(result, info.sha, {
+			const repo = await repoSlug();
+			const summary = postingOutcome(result, repo, info.sha, {
 				posted,
 				pendingFailures: announceFailures,
 				finalFailures: posts.length - posted,
@@ -391,16 +393,37 @@ export async function runChecks(options: Options, ports: Ports) {
 			exitCode = summary.exitCode;
 			if (!state.stop.signal.aborted) {
 				try {
-					await uploadRun({
-						repo: await repoSlug(),
+					const uploaded = await uploadRun({
+						repo,
 						sha: info.sha,
 						branch: info.branch,
 						posts: result.posts,
 						logs: result.logs,
 						noUpload: options.noUpload,
 					});
+					if (uploaded) {
+						await Promise.all(
+							result.posts.map((post) =>
+								postStatus({ ...post, targetUrl: uploaded.url }, info.sha),
+							),
+						);
+					}
 				} catch {
 					/* upload failures never change the exit code */
+				}
+				try {
+					const comment = await postPrComment(repo, info.branch, info.sha);
+					if (comment) {
+						console.log(`updated the lapdog comment on ${repo}#${comment.pr}`);
+					} else {
+						console.log(
+							`no open pull request on ${repo} for ${info.branch}; not posting a comment`,
+						);
+					}
+				} catch (commentError) {
+					console.error(
+						`warning: could not update PR comment (${errorMessage(commentError)})`,
+					);
 				}
 			}
 		} else {
