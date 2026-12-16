@@ -1,4 +1,4 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
 	existsSync,
@@ -9,6 +9,8 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
@@ -226,4 +228,134 @@ test("Ctrl-C writes no Record and removes the detached worktree", async () => {
 	expect(existsSync(runs)).toBe(false);
 	expect(readFileSync(posts, "utf8")).toContain("state=error");
 	expect(git("worktree", "list").split("\n")).toHaveLength(1);
+});
+
+test("uploads a fresh run when signed in, skips reused runs and --no-upload", async () => {
+	const { base, cli, git, options } = fixture();
+	const sha = git("rev-parse", "HEAD");
+	// Stub gh so isPublic() sees a public repo.
+	writeFileSync(
+		join(base, "gh"),
+		'#!/bin/sh\nif [ "$1" = api ]; then echo false; exit 0; fi\nexit 0\n',
+		{ mode: 0o755 },
+	);
+
+	const requests: Array<{ method: string; url: string; body: string }> = [];
+	const server = createServer((req, res) => {
+		const chunks: Buffer[] = [];
+		req.on("data", (chunk: Buffer) => chunks.push(chunk));
+		req.on("end", () => {
+			const body = Buffer.concat(chunks).toString("utf8");
+			const url = req.url ?? "";
+			const method = req.method ?? "";
+			requests.push({ method, url, body });
+			const address = server.address() as AddressInfo;
+			const origin = `http://127.0.0.1:${address.port}`;
+
+			if (method === "POST" && url === "/api/v1/runs") {
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(
+					JSON.stringify({
+						id: "e2e_run_1",
+						url: `${origin}/workspace/ws-1/runs/e2e_run_1`,
+						uploadUrl: `${origin}/blob/put/e2e_run_1`,
+					}),
+				);
+				return;
+			}
+			if (method === "PUT" && url === "/blob/put/e2e_run_1") {
+				res.writeHead(200);
+				res.end();
+				return;
+			}
+			if (method === "POST" && url === "/api/v1/runs/e2e_run_1/finalize") {
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ missing: false }));
+				return;
+			}
+			res.writeHead(404);
+			res.end("not found");
+		});
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	onTestFinished(
+		() => new Promise<void>((resolve) => server.close(() => resolve())),
+	);
+	const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+	const runWithApi = (...args: string[]) =>
+		new Promise<{ status: number | null; stdout: string; stderr: string }>(
+			(resolve) => {
+				execFile(
+					process.execPath,
+					[bin, ...args],
+					{
+						...options,
+						env: {
+							...options.env,
+							LAPDOG_API_URL: apiUrl,
+							LAPDOG_TOKEN: "test-token",
+						},
+						encoding: "utf8",
+					},
+					(error, stdout, stderr) => {
+						const code =
+							error && "code" in error && typeof error.code === "number"
+								? error.code
+								: error
+									? 1
+									: 0;
+						resolve({ status: code, stdout, stderr });
+					},
+				);
+			},
+		);
+
+	const fresh = await runWithApi(
+		"run",
+		"--name",
+		"migrate",
+		"--",
+		"sh",
+		"-c",
+		"echo migrated",
+	);
+	expect(fresh.status, fresh.stderr).toBe(0);
+	expect(fresh.stdout).toContain(
+		`uploaded log: ${apiUrl}/workspace/ws-1/runs/e2e_run_1`,
+	);
+	expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+		"POST /api/v1/runs",
+		"PUT /blob/put/e2e_run_1",
+		"POST /api/v1/runs/e2e_run_1/finalize",
+	]);
+	expect(JSON.parse(requests[0].body)).toMatchObject({
+		repo: "example/project",
+		sha,
+		name: "migrate",
+		cwd: "sub",
+		state: "success",
+	});
+	expect(requests[1].body).toContain("migrated");
+
+	// Reused run sends no API requests.
+	const reused = await runWithApi("run", "--name", "migrate");
+	expect(reused.status, reused.stderr).toBe(0);
+	expect(reused.stderr).toContain("reused");
+	expect(requests).toHaveLength(3);
+
+	// --no-upload sends no API requests even on --force.
+	const skipped = await runWithApi(
+		"run",
+		"--name",
+		"migrate",
+		"--force",
+		"--no-upload",
+	);
+	expect(skipped.status, skipped.stderr).toBe(0);
+	expect(requests).toHaveLength(3);
+
+	// Confirm unauthenticated CLI still works without touching the API.
+	const unauth = cli("run", "--name", "local-only", "--", "true");
+	expect(unauth.status, unauth.stderr).toBe(0);
+	expect(requests).toHaveLength(3);
 });

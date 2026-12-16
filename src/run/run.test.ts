@@ -30,6 +30,7 @@ const record: RunRecord = {
 test("rejects unsupported record versions before replay", () => {
 	const store = {
 		latest: () => ({ id: "abc", record: { ...record, version: 2 } }),
+		forCommit: () => [],
 		write: vi.fn(),
 	};
 	expect(() => latestRecord(store, record.commit, record.name)).toThrow();
@@ -49,11 +50,13 @@ function fixture(previous?: RunRecord) {
 		execute: vi.fn().mockResolvedValue({ exitCode: 0, files: [] }),
 		store: {
 			write: vi.fn().mockReturnValue("new"),
+			forCommit: vi.fn().mockReturnValue([]),
 			latest: vi
 				.fn()
 				.mockReturnValue(previous && { id: "abc", record: previous }),
 		},
 		postStatus: vi.fn().mockResolvedValue(undefined),
+		upload: vi.fn().mockResolvedValue(undefined),
 		repo: vi.fn().mockResolvedValue("sam/parser"),
 		commit: vi.fn().mockResolvedValue(record.commit),
 		log: vi.fn(),
@@ -130,6 +133,9 @@ test.each([
 			);
 		}
 		expect(ports.store.write).toHaveBeenCalledTimes(
+			action === "run" || action === "compare" ? 1 : 0,
+		);
+		expect(ports.upload).toHaveBeenCalledTimes(
 			action === "run" || action === "compare" ? 1 : 0,
 		);
 		expect(

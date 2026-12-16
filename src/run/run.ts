@@ -1,4 +1,5 @@
 import { join, relative } from "node:path";
+import type { Attachment } from "../core/attachment.js";
 import type { RunPorts } from "../core/ports.js";
 import {
 	interruptedStatus,
@@ -21,6 +22,7 @@ export type Options = {
 	timeout?: number;
 	force?: boolean;
 	commit?: string;
+	noUpload?: boolean;
 };
 
 function sameCommand(
@@ -128,18 +130,21 @@ async function recordRun(
 	signal.throwIfAborted();
 	if (options.status) await ports.postStatus(pendingStatus(statusName), commit);
 	let record: RunRecord;
+	let id: string;
+	let files: Attachment[];
 	try {
 		signal.throwIfAborted();
 		const start = ports.now();
-		const { exitCode, files } = await ports.execute(
+		const executed = await ports.execute(
 			command.argv,
 			join(root, command.cwd),
 			root,
 			options.timeout,
 		);
+		files = executed.files;
 		signal.throwIfAborted();
-		record = completedRecord(request, start, ports.now(), exitCode);
-		const id = ports.store.write(record, files);
+		record = completedRecord(request, start, ports.now(), executed.exitCode);
+		id = ports.store.write(record, files);
 		ports.log(summary(record, id));
 	} catch (error) {
 		if (options.status)
@@ -156,5 +161,12 @@ async function recordRun(
 		throw error;
 	}
 	if (options.status) await postResult(ports, record);
+	const outputLog = files.find((file) => file.name === "output.log")?.bytes;
+	await ports.upload?.({
+		localId: id,
+		record,
+		log: outputLog,
+		noUpload: options.noUpload,
+	});
 	return record;
 }

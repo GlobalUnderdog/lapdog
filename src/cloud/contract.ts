@@ -22,6 +22,50 @@ export const ShaSchema = z
 
 export const CheckStateSchema = z.enum(["success", "failure"]);
 
+export const RelativeCwdSchema = z
+	.string()
+	.min(1)
+	.refine(
+		(path) =>
+			!(
+				path.startsWith("/") ||
+				path.startsWith("\\") ||
+				/^[A-Za-z]:/.test(path) ||
+				path.split(/[\\/]/).includes("..")
+			),
+		{
+			error: 'Working directory must be relative and must not contain ".."',
+		},
+	);
+
+export const CreateRunInputSchema = z.object({
+	repo: RepoSchema,
+	sha: ShaSchema,
+	branch: z.string().min(1),
+	name: CheckNameSchema,
+	argv: z.array(z.string()).min(1),
+	cwd: RelativeCwdSchema,
+	state: CheckStateSchema,
+	description: z.string(),
+	startedAt: z.iso.datetime(),
+	localId: z.string().min(1),
+	logBytes: z.number().int().nonnegative().optional(),
+});
+
+export const CreateRunOutputSchema = z.object({
+	id: z.string().min(1),
+	url: z.url(),
+	uploadUrl: z.url().optional(),
+});
+
+export const FinalizeRunOutputSchema = z.object({
+	missing: z.boolean(),
+});
+
+export type CreateRunInput = z.infer<typeof CreateRunInputSchema>;
+export type CreateRunOutput = z.infer<typeof CreateRunOutputSchema>;
+export type FinalizeRunOutput = z.infer<typeof FinalizeRunOutputSchema>;
+
 export const CreateCheckSchema = z.object({
 	name: CheckNameSchema,
 	state: CheckStateSchema,
@@ -121,6 +165,12 @@ const PresentCheckSchema = z.object({
 	state: CheckStateSchema,
 	description: z.string(),
 });
+const PresentRunSchema = z.object({
+	name: z.string(),
+	localId: z.string(),
+	state: CheckStateSchema,
+	description: z.string(),
+});
 const PresentScreensSchema = z.object({
 	id: z.string(),
 	changedCount: z.number().int().nonnegative(),
@@ -148,6 +198,7 @@ export const cloudContract = {
 				ShareSchema.extend({
 					present: z.object({
 						checks: z.array(PresentCheckSchema),
+						runs: z.array(PresentRunSchema),
 						screens: PresentScreensSchema.nullable(),
 					}),
 				}),
@@ -207,6 +258,22 @@ export const cloudContract = {
 			})
 			.input(FinalizeInputSchema)
 			.output(FinalizeChecksOutputSchema),
+	},
+	runs: {
+		create: base
+			.route({
+				method: "POST",
+				path: "/runs",
+			})
+			.input(CreateRunInputSchema)
+			.output(CreateRunOutputSchema),
+		finalize: base
+			.route({
+				method: "POST",
+				path: "/runs/{id}/finalize",
+			})
+			.input(FinalizeInputSchema)
+			.output(FinalizeRunOutputSchema),
 	},
 };
 

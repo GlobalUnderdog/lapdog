@@ -5,8 +5,8 @@ import { isPublic } from "../lib/clis/gh.js";
 import { createCloudClient } from "./client.js";
 import { type CreateChecksInput, MAX_LOG_BYTES } from "./contract.js";
 
-const API_TIMEOUT_MS = 30_000;
-const PUT_TIMEOUT_MS = 60_000;
+export const API_TIMEOUT_MS = 30_000;
+export const PUT_TIMEOUT_MS = 60_000;
 
 export interface UploadPostInput {
 	context: string;
@@ -85,14 +85,14 @@ export function prepareLogForUpload(
 	return combined;
 }
 
-function isUnauthenticatedError(error: unknown): boolean {
+export function isUnauthenticatedError(error: unknown): boolean {
 	if (error instanceof ORPCError) {
 		return error.code === "UNAUTHENTICATED" || error.status === 401;
 	}
 	return false;
 }
 
-function describeError(error: unknown): string {
+export function describeError(error: unknown): string {
 	if (error instanceof ORPCError) {
 		return error.message || error.code;
 	}

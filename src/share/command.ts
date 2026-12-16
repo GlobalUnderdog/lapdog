@@ -3,12 +3,14 @@ import type { Command } from "commander";
 import { type CloudClient, createCloudClient } from "../cloud/client.js";
 import { RepoSchema, ShaSchema } from "../cloud/contract.js";
 import { uploadChecks } from "../cloud/upload.js";
+import { SHA256_SKIP_WARNING, uploadRun } from "../cloud/upload-run.js";
 import { uploadScreens } from "../cloud/upload-screens.js";
 import { renderShareMarkdown, type ShareBadgeRecord } from "../core/comment.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
 import { headBranch, resolveCommit } from "../lib/clis/git.js";
 import { repoSlug } from "../lib/git.js";
 import { localResults, readLog } from "../lib/share-store.js";
+import { formatUploadSummary, selectRunsToUpload } from "./select-runs.js";
 
 type Link = Awaited<ReturnType<CloudClient["shares"]["list"]>>[number];
 const audience = (link: Pick<Link, "repo" | "access">) =>
@@ -89,17 +91,29 @@ async function publish({
 	const empty = new Refused(
 		`nothing recorded for ${short}; run lapdog checks first`,
 	);
-	const hasLocal = local.checks.length > 0 || !!local.screens;
+	const hasLocal =
+		local.checks.length > 0 || local.runs.length > 0 || !!local.screens;
 	if (!(auth || hasLocal)) throw empty;
 	const link = auth
 		? await shares.create({ repo, commit })
 		: await shares.createTemporary({ repo, commit });
 	const present =
-		"present" in link ? link.present : { checks: [], screens: null };
+		"present" in link ? link.present : { checks: [], runs: [], screens: null };
 	const presentCheckNames = new Set(present.checks.map((c) => c.name));
 	const checks = local.checks.filter((c) => !presentCheckNames.has(c.name));
+	const { selected: runs, skippedSha256 } = selectRunsToUpload(
+		local.runs,
+		present.runs,
+	);
+	if (skippedSha256.length > 0) {
+		console.error(SHA256_SKIP_WARNING);
+	}
 	const screens = present.screens ? undefined : local.screens;
-	const uploaded = { checks: checks.map((c) => c.name), screens: !!screens };
+	const uploaded = {
+		checks: checks.map((c) => c.name),
+		runs: runs.map((r) => r.record.name),
+		screens: !!screens,
+	};
 	const deps = {
 		apiUrl,
 		strict: true,
@@ -115,11 +129,20 @@ async function publish({
 	let uploadedRunId: string | undefined;
 	let uploadedScreensId: string | undefined;
 	try {
-		if (!(hasLocal || present.screens) && present.checks.length === 0)
+		if (
+			!(hasLocal || present.screens) &&
+			present.checks.length === 0 &&
+			present.runs.length === 0
+		)
 			throw empty;
-		if (!json && (checks.length > 0 || screens))
+		if (!json && (checks.length > 0 || runs.length > 0 || screens))
 			console.error(
-				`uploading ${checks.length} Check logs and ${screens ? 1 : 0} screens comparisons for ${short}`,
+				formatUploadSummary({
+					checks: checks.length,
+					screens: !!screens,
+					runs: runs.length,
+					short,
+				}),
 			);
 		if (checks.length > 0) {
 			const res = await uploadChecks(
@@ -138,6 +161,18 @@ async function publish({
 				deps,
 			);
 			uploadedRunId = res?.id;
+		}
+		for (const r of runs) {
+			await uploadRun(
+				{
+					repo,
+					branch,
+					localId: r.id,
+					record: r.record,
+					log: r.path ? await readLog(r.path) : undefined,
+				},
+				deps,
+			);
 		}
 		if (screens) {
 			const res = await uploadScreens({ ...screens, repo, branch }, deps);

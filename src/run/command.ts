@@ -39,6 +39,7 @@ export function configureRun(command: Command) {
 		.option("--status", "post a GitHub Commit Status")
 		.option("--commit <ref>", "commit to run at (default: HEAD)")
 		.option("--force", "run again and compare with the previous result")
+		.option("--no-upload", "skip uploading the record and log when logged in")
 		.description("Record or reuse a command result at a commit")
 		.usage("[options] [-- <argv...>]")
 		.option("--name <name>", "name for the record and status")
@@ -51,13 +52,24 @@ export function configureRun(command: Command) {
 			return ms;
 		})
 		.argument("[argv...]")
-		.action((argv: string[], options: Options & { name?: string }) =>
-			invoke((ports) => {
-				if (!options.name && argv.length === 0)
-					throw new Error("--name is required without a command");
-				const name = options.name ?? defaultName(argv);
-				if (!CHECK_NAME_PATTERN.test(name)) throw new Error("invalid run name");
-				return run(ports, name, argv, options);
-			}),
+		.action(
+			(
+				argv: string[],
+				options: Omit<Options, "noUpload"> & {
+					name?: string;
+					upload: boolean;
+				},
+			) =>
+				invoke((ports) => {
+					if (!options.name && argv.length === 0)
+						throw new Error("--name is required without a command");
+					const name = options.name ?? defaultName(argv);
+					if (!CHECK_NAME_PATTERN.test(name))
+						throw new Error("invalid run name");
+					return run(ports, name, argv, {
+						...options,
+						noUpload: !options.upload,
+					});
+				}),
 		);
 }

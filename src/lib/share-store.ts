@@ -2,13 +2,14 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import {
-	failedStatus,
-	passedStatus,
-	type StatusPost,
-	statusContext,
-} from "../core/status.js";
+	type RunRecord,
+	runRecord,
+	runResultPost,
+} from "../core/run-record.js";
+import { type StatusPost, statusContext } from "../core/status.js";
 import * as git from "./clis/git.js";
 import { resolveGitDir } from "./git.js";
+import { localStore } from "./local-store.js";
 
 async function optional<T>(read: () => Promise<T>) {
 	try {
@@ -46,16 +47,6 @@ const attachmentsSchema = z.object({
 	storybookConfig: z.string().optional(),
 });
 
-const runRecordEntrySchema = z.object({
-	version: z.literal(1),
-	name: z.string(),
-	commit: z.string(),
-	outcome: z.enum(["passed", "failed", "timed-out"]),
-	exitCode: z.number().int().nullable(),
-	startedAt: z.string(),
-	durationMs: z.number().int().nonnegative(),
-});
-
 export type LocalCheckResult = {
 	name: string;
 	post: StatusPost;
@@ -63,7 +54,9 @@ export type LocalCheckResult = {
 };
 
 export type LocalRunResult = {
+	id: string;
 	name: string;
+	record: RunRecord;
 	post: StatusPost;
 	path?: string;
 };
@@ -82,46 +75,32 @@ async function readLocalRuns(sha: string): Promise<LocalRunResult[]> {
 	} catch {
 		return [];
 	}
-	const ids = (await optional(() => readdir(runsDir))) ?? [];
-	const latestByName = new Map<
-		string,
-		{ startedAt: string; result: LocalRunResult }
-	>();
-	for (const id of ids) {
-		if (!/^[a-f0-9]+$/.test(id)) continue;
-		const raw = await optional(() =>
-			readFile(join(runsDir, id, "record.json"), "utf8"),
-		);
-		if (!raw) continue;
-		const parsed = runRecordEntrySchema.safeParse(JSON.parse(raw));
-		if (!parsed.success || parsed.data.commit !== sha) continue;
+	const entries = localStore(runsDir).forCommit(sha);
+	const latestByName = new Map<string, LocalRunResult>();
+	for (const { id, record } of entries) {
+		const parsed = runRecord.safeParse(record);
+		if (!parsed.success) continue;
 		const rec = parsed.data;
 		const prev = latestByName.get(rec.name);
-		if (prev && prev.startedAt >= rec.startedAt) continue;
-		const statusName = `run/${rec.name}`;
-		const seconds = Math.round(rec.durationMs / 1000);
-		const post =
-			rec.outcome === "passed"
-				? passedStatus(statusName, seconds)
-				: failedStatus(
-						statusName,
-						seconds,
-						rec.exitCode === null ? "timeout" : `exit ${rec.exitCode}`,
-					);
+		if (prev) {
+			const prevTime = Date.parse(prev.record.startedAt);
+			const nextTime = Date.parse(rec.startedAt);
+			if (nextTime < prevTime || (nextTime === prevTime && id <= prev.id))
+				continue;
+		}
 		const outputPath = join(runsDir, id, "attachments", "output.log");
 		const hasLog = (await optional(() => readFile(outputPath))) !== undefined;
 		latestByName.set(rec.name, {
-			startedAt: rec.startedAt,
-			result: {
-				name: rec.name,
-				post,
-				path: hasLog ? outputPath : undefined,
-			},
+			id,
+			name: rec.name,
+			record: rec,
+			post: runResultPost(rec),
+			path: hasLog ? outputPath : undefined,
 		});
 	}
 	return [...latestByName.entries()]
 		.sort(([a], [b]) => a.localeCompare(b))
-		.map(([, entry]) => entry.result);
+		.map(([, entry]) => entry);
 }
 
 export async function localResults(sha: string) {

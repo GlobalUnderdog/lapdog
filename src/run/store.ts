@@ -1,24 +1,7 @@
-import { isAbsolute } from "node:path";
-import { z } from "zod";
-import { CHECK_NAME_PATTERN } from "../cloud/contract.js";
 import type { RecordStore } from "../core/ports.js";
+import { type RunRecord, runRecord } from "../core/run-record.js";
 
-export const runRecord = z.object({
-	version: z.literal(1),
-	name: z.string().regex(CHECK_NAME_PATTERN),
-	commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
-	command: z.object({
-		argv: z.array(z.string()).min(1),
-		cwd: z
-			.string()
-			.refine((path) => !(isAbsolute(path) || path.split("/").includes(".."))),
-	}),
-	outcome: z.enum(["passed", "failed", "timed-out"]),
-	exitCode: z.number().int().nullable(),
-	startedAt: z.iso.datetime(),
-	durationMs: z.number().int().nonnegative(),
-});
-export type RunRecord = z.infer<typeof runRecord>;
+export { type RunRecord, runRecord };
 export function latestRecord(store: RecordStore, commit: string, name: string) {
 	const previous = store.latest(commit, name);
 	return (

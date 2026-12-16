@@ -1,6 +1,9 @@
-import { failedStatus, passedStatus } from "../core/status.js";
+import {
+	type RunRecord,
+	runRecord,
+	runResultPost,
+} from "../core/run-record.js";
 import { elapsedSince } from "../lib/elapsed.js";
-import { type RunRecord, runRecord } from "./store.js";
 
 export function defaultName(argv: string[]) {
 	const flag = argv.findIndex((arg, index) => index > 0 && arg.startsWith("-"));
@@ -51,17 +54,7 @@ export function completedRecord(
 	});
 }
 
-export function resultPost(record: RunRecord) {
-	const name = `run/${record.name}`;
-	const seconds = Math.round(record.durationMs / 1000);
-	return record.outcome === "passed"
-		? passedStatus(name, seconds)
-		: failedStatus(
-				name,
-				seconds,
-				record.exitCode === null ? "timeout" : `exit ${record.exitCode}`,
-			);
-}
+export const resultPost = runResultPost;
 export function comparison(
 	id: string,
 	previous: RunRecord,

@@ -39,11 +39,11 @@ recorded 9c1e2f0 for 3f9c2ab
 matches 4ab31c2: passed
 ```
 
-`lapdog run [--commit <ref>] [--name <name>] [--force] [--status] [--timeout <s>] [-- <argv...>]`
+`lapdog run [--commit <ref>] [--name <name>] [--force] [--status] [--no-upload] [--timeout <s>] [-- <argv...>]`
 
 Running at HEAD requires a clean tree. A different commit runs in a temporary detached worktree with only committed files, so you may need to install dependencies. Without arguments, supply `--name` to look up the latest Record or replay its command with `--force`. With arguments, the name defaults to the command name and its arguments up to the first flag. Changing the arguments or repository-relative working directory runs a new command. `--force` compares the new outcome with the previous Record when one exists. Set environment variables and timeouts again when replaying.
 
-Records live in `.git/lapdog/runs/<id>/` and include the command, commit, outcome, duration, and output log. Write extra files to `$LAPDOG_ATTACH_DIR` to collect them as Attachments. `--status` posts `lapdog/run/<name>` to GitHub. For a reused Record, it posts the final result only if the latest GitHub status differs.
+Records live in `.git/lapdog/runs/<id>/` and include the command, commit, outcome, duration, and output log. Write extra files to `$LAPDOG_ATTACH_DIR` to collect them as Attachments. `--status` posts `lapdog/run/<name>` to GitHub. For a reused Record, it posts the final result only if the latest GitHub status differs. When signed in (`lapdog auth login`), a fresh run also uploads its Record and output log (up to 10 MB) unless `--no-upload` is passed; a reused result is not uploaded. Upload failures warn on stderr and never change the exit code.
 
 The exit code follows the command. A timeout exits 124, and lapdog errors exit 2. Ctrl-C during execution exits 130, writes no Record, and changes a pending status to `error`.
 

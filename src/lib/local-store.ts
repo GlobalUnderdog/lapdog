@@ -29,6 +29,19 @@ export function localStore(dir: string) {
 			);
 			return { id, record };
 		},
+		forCommit(commit: string) {
+			const matches: Array<{ id: string; record: unknown }> = [];
+			for (const id of existsSync(dir) ? readdirSync(dir).sort() : []) {
+				if (!/^[a-f0-9]+$/.test(id)) continue;
+				const path = join(dir, id, "record.json");
+				if (!existsSync(path)) continue;
+				const record = JSON.parse(readFileSync(path, "utf8"));
+				if (record?.commit === commit) {
+					matches.push({ id, record });
+				}
+			}
+			return matches;
+		},
 		latest(commit: string, name: string) {
 			let latest:
 				| { id: string; record: unknown; startedAt: string }
