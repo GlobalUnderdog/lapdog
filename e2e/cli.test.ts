@@ -2348,4 +2348,168 @@ exec ${REAL_GIT} "$@"
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}
 	});
+
+	test("signed-in share prints reuse hint, passes --force, and keeps reused links on upload failure", async () => {
+		const repo = await makeRepo(
+			'checks:\n  - name: lint\n    command: "echo lint-output"\n',
+		);
+		git(
+			[
+				"config",
+				`url.${repo.remote}.insteadOf`,
+				"https://github.com/acme/web.git",
+			],
+			repo.dir,
+		);
+		git(
+			["remote", "set-url", "origin", "https://github.com/acme/web.git"],
+			repo.dir,
+		);
+
+		const shareBodies: Array<Record<string, unknown>> = [];
+		const revokedIds: string[] = [];
+		let failUploads = false;
+		let nextReused = true;
+		let nextAccess: "link" | "github-read" = "github-read";
+		let nextExpiresAt: string | null = new Date(
+			Date.now() + 12 * 86400000,
+		).toISOString();
+
+		const server = createServer((req, res) => {
+			const chunks: Buffer[] = [];
+			req.on("data", (chunk: Buffer) => chunks.push(chunk));
+			req.on("end", () => {
+				const body = Buffer.concat(chunks).toString("utf8");
+				const url = req.url ?? "";
+				const port = (server.address() as AddressInfo).port;
+				const baseUrl = `http://127.0.0.1:${port}`;
+
+				if (req.method === "POST" && url === "/api/v1/shares") {
+					shareBodies.push(JSON.parse(body) as Record<string, unknown>);
+					res.writeHead(200, { "Content-Type": "application/json" });
+					res.end(
+						JSON.stringify({
+							id: "45fc03eb-21b0-42d0-9fc5-d9be8847c871",
+							url: `${baseUrl}/r/Pf7`,
+							access: nextAccess,
+							expiresAt: nextExpiresAt,
+							reused: nextReused,
+							present: {
+								checks: failUploads
+									? []
+									: [
+											{
+												name: "lint",
+												runId: "run_1",
+												state: "success",
+												description: "ok",
+											},
+										],
+								runs: [],
+								screens: null,
+							},
+						}),
+					);
+					return;
+				}
+				const revokeMatch = url.match(/^\/api\/v1\/shares\/([^/]+)\/revoke$/);
+				if (req.method === "POST" && revokeMatch) {
+					revokedIds.push(revokeMatch[1]);
+					res.writeHead(200, { "Content-Type": "application/json" });
+					res.end(JSON.stringify({ revokedAt: new Date().toISOString() }));
+					return;
+				}
+				if (req.method === "POST" && url === "/api/v1/checks") {
+					res.writeHead(500, { "Content-Type": "application/json" });
+					res.end(JSON.stringify({ message: "upload boom" }));
+					return;
+				}
+				res.writeHead(404);
+				res.end();
+			});
+		});
+
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		const port = (server.address() as AddressInfo).port;
+		const apiUrl = `http://127.0.0.1:${port}`;
+		const env = {
+			LAPDOG_API_URL: apiUrl,
+			LAPDOG_TOKEN: "e2e_user_token",
+			XDG_CONFIG_HOME: repo.dir,
+		};
+
+		const runAsync = (args: string[]) =>
+			new Promise<{ status: number | null; stdout: string; stderr: string }>(
+				(resolve, reject) => {
+					const child = spawn(process.execPath, [BIN, ...args], {
+						cwd: repo.dir,
+						env: {
+							...process.env,
+							PATH: `${repo.fakeBin}:${process.env.PATH}`,
+							LAPDOG_LOCK: repo.lock,
+							...env,
+						},
+					});
+					let stdout = "";
+					let stderr = "";
+					child.stdout.on("data", (d: Buffer) => {
+						stdout += d.toString("utf8");
+					});
+					child.stderr.on("data", (d: Buffer) => {
+						stderr += d.toString("utf8");
+					});
+					child.on("error", reject);
+					child.on("close", (status) => resolve({ status, stdout, stderr }));
+				},
+			);
+
+		try {
+			const checked = await runAsync(["checks", "--no-upload"]);
+			expect(checked.status).toBe(0);
+
+			const reusedExpiry = await runAsync(["share"]);
+			expect(reusedExpiry.status).toBe(0);
+			expect(shareBodies[0]).toEqual({ repo: "acme/web", commit: repo.sha });
+			expect(reusedExpiry.stdout).toContain(
+				`shared the latest results for ${repo.sha.slice(0, 7)} (existing link): ${apiUrl}/r/Pf7`,
+			);
+			expect(reusedExpiry.stdout).toContain(
+				"only people who can read acme/web on GitHub, after signing in can open it until",
+			);
+			expect(reusedExpiry.stdout).toContain(
+				"12 days left); --force creates a new link",
+			);
+
+			nextAccess = "link";
+			nextExpiresAt = null;
+			const reusedNever = await runAsync(["share"]);
+			expect(reusedNever.status).toBe(0);
+			expect(reusedNever.stdout).toContain(
+				"anyone with the link can open it (never expires); --force creates a new link",
+			);
+
+			nextReused = false;
+			const forced = await runAsync(["share", "--force", "--json"]);
+			expect(forced.status).toBe(0);
+			expect(shareBodies[2]).toEqual({
+				repo: "acme/web",
+				commit: repo.sha,
+				force: true,
+			});
+			expect(JSON.parse(forced.stdout)).toMatchObject({
+				url: `${apiUrl}/r/Pf7`,
+				reused: false,
+			});
+
+			failUploads = true;
+			nextReused = true;
+			const failedReuse = await runAsync(["share"]);
+			expect(failedReuse.status).toBe(1);
+			expect(revokedIds).toEqual([]);
+		} finally {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	});
 });

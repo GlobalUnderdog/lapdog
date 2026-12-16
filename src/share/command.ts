@@ -17,6 +17,114 @@ const audience = (link: Pick<Link, "repo" | "access">) =>
 	link.access === "link"
 		? "anyone with the link"
 		: `only people who can read ${link.repo} on GitHub, after signing in`;
+
+export function formatShareLines({
+	short,
+	url,
+	claimUrl,
+	expiresAt,
+	repo,
+	access,
+	reused,
+	now = Date.now(),
+}: {
+	short: string;
+	url: string;
+	claimUrl?: string;
+	expiresAt: string | null;
+	repo: string;
+	access: "link" | "github-read";
+	reused: boolean;
+	now?: number;
+}): string[] {
+	const lines = [
+		`shared the latest results for ${short}${reused ? " (existing link)" : ""}: ${url}`,
+	];
+	const hint = reused ? "; --force creates a new link" : "";
+	if (expiresAt) {
+		const days = Math.max(
+			0,
+			Math.round((Date.parse(expiresAt) - now) / 86400000),
+		);
+		const duration = claimUrl
+			? "72 hours"
+			: `${days} day${days === 1 ? "" : "s"}${reused ? " left" : ""}`;
+		lines.push(
+			`${audience({ repo, access })} can open it until ${expiresAt.slice(0, 16).replace("T", " ")} UTC (${duration})${hint}`,
+		);
+	} else {
+		lines.push(
+			`${audience({ repo, access })} can open it (never expires)${hint}`,
+		);
+	}
+	if (claimUrl) {
+		lines.push(`to keep it 30 days, open ${claimUrl} and sign in`);
+	}
+	return lines;
+}
+
+function buildBadgeRecords({
+	present,
+	checks,
+	uploadedRunId,
+	screens,
+	uploadedScreensId,
+}: {
+	present: {
+		checks: ReadonlyArray<{
+			name: string;
+			runId: string;
+			state: "success" | "failure";
+		}>;
+		screens: { id: string; changedCount: number } | null;
+	};
+	checks: ReadonlyArray<{
+		name: string;
+		post: { state: string };
+	}>;
+	uploadedRunId?: string;
+	screens?: { results: ReadonlyArray<unknown> };
+	uploadedScreensId?: string;
+}): ShareBadgeRecord[] {
+	const checkRecords = new Map<string, ShareBadgeRecord>();
+	for (const c of present.checks) {
+		checkRecords.set(c.name, {
+			kind: "check",
+			name: c.name,
+			runId: c.runId,
+			state: c.state,
+		});
+	}
+	if (uploadedRunId) {
+		for (const c of checks) {
+			if (c.post.state === "success" || c.post.state === "failure") {
+				checkRecords.set(c.name, {
+					kind: "check",
+					name: c.name,
+					runId: uploadedRunId,
+					state: c.post.state,
+				});
+			}
+		}
+	}
+	const records: ShareBadgeRecord[] = [...checkRecords.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([, rec]) => rec);
+	if (present.screens) {
+		records.push({
+			kind: "screens",
+			id: present.screens.id,
+			changedCount: present.screens.changedCount,
+		});
+	} else if (uploadedScreensId && screens) {
+		records.push({
+			kind: "screens",
+			id: uploadedScreensId,
+			changedCount: screens.results.length,
+		});
+	}
+	return records;
+}
 class Refused extends Error {}
 class LocalError extends Error {}
 function fail(error: unknown) {
@@ -60,12 +168,14 @@ async function manage(value?: string) {
 	console.log(`revoked ${matches[0].url}`);
 }
 
-async function publish({
+export async function publish({
 	commit: ref,
+	force,
 	json,
 	markdown,
 }: {
 	commit: string;
+	force?: boolean;
 	json?: boolean;
 	markdown?: boolean;
 }) {
@@ -95,8 +205,9 @@ async function publish({
 		local.checks.length > 0 || local.runs.length > 0 || !!local.screens;
 	if (!(auth || hasLocal)) throw empty;
 	const link = auth
-		? await shares.create({ repo, commit })
+		? await shares.create({ repo, commit, ...(force ? { force: true } : {}) })
 		: await shares.createTemporary({ repo, commit });
+	const reused = "reused" in link ? link.reused : false;
 	const present =
 		"present" in link ? link.present : { checks: [], runs: [], screens: null };
 	const presentCheckNames = new Set(present.checks.map((c) => c.name));
@@ -179,7 +290,8 @@ async function publish({
 			uploadedScreensId = res?.id;
 		}
 	} catch (error) {
-		if (auth) await shares.revoke({ id: link.id }).catch(() => undefined);
+		if (auth && !reused)
+			await shares.revoke({ id: link.id }).catch(() => undefined);
 		throw error;
 	}
 	const { url, access, expiresAt } = link;
@@ -193,67 +305,37 @@ async function publish({
 				access,
 				repo,
 				commit,
+				reused,
 				uploaded,
 			}),
 		);
 		return;
 	}
 	const statusOut = markdown ? console.error : console.log;
-	statusOut(`shared the latest results for ${short}: ${url}`);
-	if (expiresAt) {
-		const days = Math.round((Date.parse(expiresAt) - Date.now()) / 86400000);
-		statusOut(
-			`${audience({ repo, access })} can open it until ${expiresAt.slice(0, 16).replace("T", " ")} UTC (${claimUrl ? "72 hours" : `${days} days`})`,
-		);
-	} else {
-		statusOut(`${audience({ repo, access })} can open it (never expires)`);
+	for (const line of formatShareLines({
+		short,
+		url,
+		claimUrl,
+		expiresAt,
+		repo,
+		access,
+		reused,
+	})) {
+		statusOut(line);
 	}
-	if (claimUrl) statusOut(`to keep it 30 days, open ${claimUrl} and sign in`);
-
 	if (markdown) {
-		const checkRecords = new Map<string, ShareBadgeRecord>();
-		for (const c of present.checks) {
-			checkRecords.set(c.name, {
-				kind: "check",
-				name: c.name,
-				runId: c.runId,
-				state: c.state,
-			});
-		}
-		if (uploadedRunId) {
-			for (const c of checks) {
-				if (c.post.state === "success" || c.post.state === "failure") {
-					checkRecords.set(c.name, {
-						kind: "check",
-						name: c.name,
-						runId: uploadedRunId,
-						state: c.post.state,
-					});
-				}
-			}
-		}
-		const records: ShareBadgeRecord[] = [...checkRecords.entries()]
-			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([, rec]) => rec);
-		if (present.screens) {
-			records.push({
-				kind: "screens",
-				id: present.screens.id,
-				changedCount: present.screens.changedCount,
-			});
-		} else if (uploadedScreensId && screens) {
-			records.push({
-				kind: "screens",
-				id: uploadedScreensId,
-				changedCount: screens.results.length,
-			});
-		}
 		console.log(
 			renderShareMarkdown({
 				shareUrl: url,
 				repo,
 				commit,
-				records,
+				records: buildBadgeRecords({
+					present,
+					checks,
+					uploadedRunId,
+					screens,
+					uploadedScreensId,
+				}),
 			}),
 		);
 	}
@@ -262,6 +344,7 @@ export function configureShare(command: Command) {
 	command
 		.description("Share the latest results for a commit")
 		.option("--commit <ref>", "commit to share", "HEAD")
+		.option("--force", "create a new link even if one already exists")
 		.option("--json", "print the link as JSON")
 		.option("--markdown", "print Badge markdown for a pull request comment")
 		.action(async (options) => {

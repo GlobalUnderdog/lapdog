@@ -359,3 +359,13 @@ Exit codes:
 Run `lapdog screens` on a pushed PR branch to compare committed revisions and publish PNGs to GitHub. When signed in, Lapdog also uploads the report and screenshots to your personal workspace and links the interactive comparison in the comment. Only you can open that view. Screenshots expire after 30 days. Images over 10 MB are skipped for cloud upload. Cloud upload failures leave GitHub publishing enabled.
 
 Use `--no-upload` to publish only to GitHub. Use `--dry-run` to write a local report without fetching or publishing. The default dry-run base uses the local `origin/main` tracking ref. Pass `--base <ref>` to choose another revision.
+
+---
+
+## `lapdog share`
+
+Share the latest Checks, command Runs, and Screens for a commit with a link.
+
+`lapdog share [--commit <ref>] [--force] [--json | --markdown]`
+
+When signed in, `lapdog share` reuses your live Share for the same Workspace, repo, and commit, keeping its expiry, and uploads anything the Workspace still lacks. Pass `--force` to create a new link. Signed out, every call creates a new 72-hour Temporary Link and prints a private claim URL. Use `lapdog share list` and `lapdog share revoke <link>` to manage signed-in links.

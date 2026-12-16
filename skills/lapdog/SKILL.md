@@ -58,3 +58,5 @@ An invalid file exits 1 with one line per problem, each naming the fix.
 Run `lapdog checks --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/GlobalUnderdog/lapdog/blob/main/docs/context/usage.md).
 
 For one-off commands, use `lapdog run --name <name> -- <argv...>` on a clean tree. Look up a result with `lapdog run --name <name>`, or replay it with `lapdog run --commit <ref> --name <name> --force`. When signed in, fresh runs upload their record and output log unless `--no-upload` is passed.
+
+To share a commit's results as a link, run `lapdog share` (or `lapdog share --commit <ref>`). When signed in, it reuses your live link for the commit and keeps its expiry; pass `--force` to create a new link.

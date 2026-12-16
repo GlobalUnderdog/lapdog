@@ -193,9 +193,10 @@ export const cloudContract = {
 		// Signed in: `present` is what the Workspace already has for the commit.
 		create: base
 			.route({ method: "POST", path: "/shares" })
-			.input(ScopeInput)
+			.input(ScopeInput.extend({ force: z.boolean().optional() }))
 			.output(
 				ShareSchema.extend({
+					reused: z.boolean(),
 					present: z.object({
 						checks: z.array(PresentCheckSchema),
 						runs: z.array(PresentRunSchema),

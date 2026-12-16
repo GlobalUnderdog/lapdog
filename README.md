@@ -134,11 +134,12 @@ Run `lapdog run --name migrate -- pnpm db:migrate --dry-run` to store a local re
 ```sh
 lapdog share                       # latest Checks, Runs, and Screens for HEAD
 lapdog share --commit 3f9c2ab --json
+lapdog share --force               # create a new link instead of reusing the live one
 lapdog share list
 lapdog share revoke Pf7
 ```
 
-The link shows the latest result of each Check, the latest command Run of each name, and the latest Screens comparison for the commit. Reruns uploaded to the same workspace appear on the same link. Review logs and screenshots for secrets before sharing. Anyone with the link can open it unless the GitHub App covers a private repo, in which case readers must sign in with GitHub.
+The link shows the latest result of each Check, the latest command Run of each name, and the latest Screens comparison for the commit. Reruns uploaded to the same workspace appear on the same link. Signed in, `lapdog share` reuses your live link for the commit (keeping its expiry); pass `--force` to create a new link. Review logs and screenshots for secrets before sharing. Anyone with the link can open it unless the GitHub App covers a private repo, in which case readers must sign in with GitHub.
 
 Signed out, you get a 72-hour link and a **private claim URL**. Keep the claim URL and JSON output to yourself. Anyone with the claim URL can delete the results or sign in to move them into their personal workspace for 30 days. Claiming keeps the view URL and includes your existing results for the same commit.
 
