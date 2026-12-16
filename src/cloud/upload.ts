@@ -3,7 +3,7 @@ import type { FetchLike } from "../lib/auth-client.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
 import { isPublic } from "../lib/clis/gh.js";
 import { createCloudClient } from "./client.js";
-import { type CreateRunInput, MAX_LOG_BYTES } from "./contract.js";
+import { type CreateChecksInput, MAX_LOG_BYTES } from "./contract.js";
 
 const API_TIMEOUT_MS = 30_000;
 const PUT_TIMEOUT_MS = 60_000;
@@ -19,7 +19,7 @@ export interface UploadLogInput {
 	log?: string;
 }
 
-export interface UploadRunParams {
+export interface UploadChecksParams {
 	repo: string;
 	sha: string;
 	branch: string;
@@ -28,7 +28,7 @@ export interface UploadRunParams {
 	noUpload?: boolean;
 }
 
-export interface UploadRunDeps {
+export interface UploadDeps {
 	strict?: boolean;
 	apiUrl?: string;
 	resolveToken?: (
@@ -139,7 +139,7 @@ function buildUploadChecks(
 	sha7: string,
 	maxLogBytes: number,
 ): {
-	checks: CreateRunInput["checks"];
+	checks: CreateChecksInput["checks"];
 	preparedLogs: Map<string, Uint8Array>;
 } {
 	const logsByName = new Map<string, string>();
@@ -148,7 +148,7 @@ function buildUploadChecks(
 	}
 
 	const preparedLogs = new Map<string, Uint8Array>();
-	const checks: CreateRunInput["checks"] = [];
+	const checks: CreateChecksInput["checks"] = [];
 	for (const post of posts) {
 		if (post.state !== "success" && post.state !== "failure") {
 			continue;
@@ -194,9 +194,9 @@ function reportApiError(
 	);
 }
 
-export async function uploadRun(
-	params: UploadRunParams,
-	deps: UploadRunDeps = {},
+export async function uploadChecks(
+	params: UploadChecksParams,
+	deps: UploadDeps = {},
 ): Promise<{ id: string; url: string } | undefined> {
 	if (params.noUpload || params.posts.length === 0) {
 		return;
@@ -235,9 +235,9 @@ export async function uploadRun(
 		timeoutMs: apiTimeoutMs,
 	});
 
-	let created: Awaited<ReturnType<typeof client.runs.create>>;
+	let created: Awaited<ReturnType<typeof client.checks.create>>;
 	try {
-		created = await client.runs.create({
+		created = await client.checks.create({
 			repo: params.repo,
 			sha: params.sha,
 			branch: params.branch,
@@ -262,9 +262,9 @@ export async function uploadRun(
 			throw new Error("Log upload failed");
 	}
 
-	let finalized: Awaited<ReturnType<typeof client.runs.finalize>>;
+	let finalized: Awaited<ReturnType<typeof client.checks.finalize>>;
 	try {
-		finalized = await client.runs.finalize({ id: created.id });
+		finalized = await client.checks.finalize({ id: created.id });
 	} catch (error) {
 		reportApiError(error, "could not finalize log upload", sha7, stderr);
 		return;

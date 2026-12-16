@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/client";
 import type { Command } from "commander";
 import { type CloudClient, createCloudClient } from "../cloud/client.js";
 import { RepoSchema, ShaSchema } from "../cloud/contract.js";
-import { uploadRun } from "../cloud/upload.js";
+import { uploadChecks } from "../cloud/upload.js";
 import { uploadScreens } from "../cloud/upload-screens.js";
 import { renderShareMarkdown, type ShareBadgeRecord } from "../core/comment.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
@@ -122,7 +122,7 @@ async function publish({
 				`uploading ${checks.length} Check logs and ${screens ? 1 : 0} screens comparisons for ${short}`,
 			);
 		if (checks.length > 0) {
-			const res = await uploadRun(
+			const res = await uploadChecks(
 				{
 					repo,
 					branch,

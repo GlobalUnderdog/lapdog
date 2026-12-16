@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
-import { uploadRun } from "../cloud/upload.js";
+import { uploadChecks } from "../cloud/upload.js";
 import type { Ports } from "../core/ports.js";
 import {
 	pendingStatus,
@@ -387,7 +387,7 @@ export async function runChecks(options: Options, ports: Ports) {
 			exitCode = summary.exitCode;
 			if (!state.stop.signal.aborted) {
 				try {
-					const uploaded = await uploadRun({
+					const uploaded = await uploadChecks({
 						repo,
 						sha: info.sha,
 						branch: info.branch,

@@ -9,7 +9,7 @@ import {
 	MAX_IMAGE_BYTES,
 	VariantSchema,
 } from "./contract.js";
-import { putBlob, type UploadRunDeps } from "./upload.js";
+import { putBlob, type UploadDeps } from "./upload.js";
 
 type Story = CreateScreensInput["stories"][number];
 export type Params = Omit<CreateScreensInput, "stories"> & {
@@ -54,7 +54,7 @@ async function prepareStories(
 
 export async function uploadScreens(
 	{ outDir, noUpload, results, ...record }: Params,
-	deps: Omit<UploadRunDeps, "maxLogBytes"> = {},
+	deps: Omit<UploadDeps, "maxLogBytes"> = {},
 ): Promise<{ id: string; url: string } | undefined> {
 	if (noUpload) return;
 	const warn = deps.stderr ?? console.error;

@@ -22,19 +22,19 @@ export const ShaSchema = z
 
 export const CheckStateSchema = z.enum(["success", "failure"]);
 
-export const CreateRunCheckSchema = z.object({
+export const CreateCheckSchema = z.object({
 	name: CheckNameSchema,
 	state: CheckStateSchema,
 	description: z.string(),
 	logBytes: z.number().int().nonnegative().optional(),
 });
 
-export const CreateRunInputSchema = z.object({
+export const CreateChecksInputSchema = z.object({
 	repo: RepoSchema,
 	sha: ShaSchema,
 	branch: z.string().min(1),
 	checks: z
-		.array(CreateRunCheckSchema)
+		.array(CreateCheckSchema)
 		.min(1)
 		.refine(
 			(checks) => new Set(checks.map((c) => c.name)).size === checks.length,
@@ -42,7 +42,7 @@ export const CreateRunInputSchema = z.object({
 		),
 });
 
-export const CreateRunOutputSchema = z.object({
+export const CreateChecksOutputSchema = z.object({
 	id: z.string().min(1),
 	url: z.url(),
 	uploads: z.array(
@@ -53,18 +53,18 @@ export const CreateRunOutputSchema = z.object({
 	),
 });
 
-export const FinalizeRunInputSchema = z.object({
+export const FinalizeInputSchema = z.object({
 	id: z.string().min(1),
 });
 
-export const FinalizeRunOutputSchema = z.object({
+export const FinalizeChecksOutputSchema = z.object({
 	missing: z.array(z.string()),
 });
 
-export type CreateRunInput = z.infer<typeof CreateRunInputSchema>;
-export type CreateRunOutput = z.infer<typeof CreateRunOutputSchema>;
-export type FinalizeRunInput = z.infer<typeof FinalizeRunInputSchema>;
-export type FinalizeRunOutput = z.infer<typeof FinalizeRunOutputSchema>;
+export type CreateChecksInput = z.infer<typeof CreateChecksInputSchema>;
+export type CreateChecksOutput = z.infer<typeof CreateChecksOutputSchema>;
+export type FinalizeInput = z.infer<typeof FinalizeInputSchema>;
+export type FinalizeChecksOutput = z.infer<typeof FinalizeChecksOutputSchema>;
 
 const base = oc.errors({
 	GONE: { status: 410 },
@@ -189,24 +189,24 @@ export const cloudContract = {
 			),
 		finalize: base
 			.route({ method: "POST", path: "/screens/{id}/finalize" })
-			.input(FinalizeRunInputSchema)
+			.input(FinalizeInputSchema)
 			.output(z.object({ missing: z.array(imageKey) })),
 	},
-	runs: {
+	checks: {
 		create: base
 			.route({
 				method: "POST",
-				path: "/runs",
+				path: "/checks",
 			})
-			.input(CreateRunInputSchema)
-			.output(CreateRunOutputSchema),
+			.input(CreateChecksInputSchema)
+			.output(CreateChecksOutputSchema),
 		finalize: base
 			.route({
 				method: "POST",
-				path: "/runs/{id}/finalize",
+				path: "/checks/{id}/finalize",
 			})
-			.input(FinalizeRunInputSchema)
-			.output(FinalizeRunOutputSchema),
+			.input(FinalizeInputSchema)
+			.output(FinalizeChecksOutputSchema),
 	},
 };
 

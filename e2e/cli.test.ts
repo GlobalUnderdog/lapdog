@@ -2219,7 +2219,7 @@ exec ${REAL_GIT} "$@"
 					);
 					return;
 				}
-				if (req.method === "POST" && url === "/api/v1/runs") {
+				if (req.method === "POST" && url === "/api/v1/checks") {
 					createAuth = req.headers.authorization;
 					createBody = JSON.parse(body);
 					res.writeHead(200, { "Content-Type": "application/json" });
@@ -2245,7 +2245,7 @@ exec ${REAL_GIT} "$@"
 				}
 				if (
 					req.method === "POST" &&
-					url === "/api/v1/runs/run_e2e_1/finalize"
+					url === "/api/v1/checks/run_e2e_1/finalize"
 				) {
 					finalizeCalled = true;
 					res.writeHead(200, { "Content-Type": "application/json" });

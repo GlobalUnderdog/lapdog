@@ -2,7 +2,7 @@ vi.mock("../lib/clis/gh.js", () => ({ isPublic: async () => true }));
 
 import { describe, expect, test, vi } from "vitest";
 import type { FetchLike } from "../lib/auth-client.js";
-import { prepareLogForUpload, uploadRun } from "./upload.js";
+import { prepareLogForUpload, uploadChecks } from "./upload.js";
 
 const SHA = "a".repeat(40);
 const SHA7 = SHA.slice(0, 7);
@@ -54,7 +54,7 @@ describe("prepareLogForUpload", () => {
 	});
 });
 
-describe("uploadRun", () => {
+describe("uploadChecks", () => {
 	const baseParams = {
 		repo: "acme/web",
 		sha: SHA,
@@ -87,7 +87,7 @@ describe("uploadRun", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(baseParams, {
+		await uploadChecks(baseParams, {
 			apiUrl: "https://cloud.test",
 			resolveToken: async () => null,
 			fetchImpl,
@@ -106,7 +106,7 @@ describe("uploadRun", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(
+		await uploadChecks(
 			{ ...baseParams, noUpload: true },
 			{
 				apiUrl: "https://cloud.test",
@@ -123,7 +123,7 @@ describe("uploadRun", () => {
 		expect(stderr).not.toHaveBeenCalled();
 	});
 
-	test("maps posts and logs to runs.create, PUTs blobs without auth, and finalizes", async () => {
+	test("maps posts and logs to checks.create, PUTs blobs without auth, and finalizes", async () => {
 		const calls: Array<{
 			url: string;
 			method: string;
@@ -145,7 +145,7 @@ describe("uploadRun", () => {
 						: String(init.body);
 			calls.push({ url, method, auth, body });
 
-			if (url === "https://cloud.test/api/v1/runs") {
+			if (url === "https://cloud.test/api/v1/checks") {
 				return jsonResponse({
 					id: "run_123",
 					url: "https://cloud.test/checks/run_123",
@@ -158,7 +158,7 @@ describe("uploadRun", () => {
 			if (url.startsWith("https://blob.test/put/")) {
 				return new Response(null, { status: 200 });
 			}
-			if (url === "https://cloud.test/api/v1/runs/run_123/finalize") {
+			if (url === "https://cloud.test/api/v1/checks/run_123/finalize") {
 				return jsonResponse({ missing: [] });
 			}
 			return new Response("unexpected", { status: 500 });
@@ -167,7 +167,7 @@ describe("uploadRun", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(baseParams, {
+		await uploadChecks(baseParams, {
 			apiUrl: "https://cloud.test",
 			resolveToken: async () => ({ token: "tok_secret", source: "store" }),
 			fetchImpl,
@@ -176,7 +176,7 @@ describe("uploadRun", () => {
 		});
 
 		expect(calls).toHaveLength(4);
-		expect(calls[0]?.url).toBe("https://cloud.test/api/v1/runs");
+		expect(calls[0]?.url).toBe("https://cloud.test/api/v1/checks");
 		expect(calls[0]?.method).toBe("POST");
 		expect(calls[0]?.auth).toBe("Bearer tok_secret");
 		expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
@@ -215,7 +215,7 @@ describe("uploadRun", () => {
 		expect(calls[2]?.body).toBe("FAIL test\n");
 
 		expect(calls[3]?.url).toBe(
-			"https://cloud.test/api/v1/runs/run_123/finalize",
+			"https://cloud.test/api/v1/checks/run_123/finalize",
 		);
 		expect(calls[3]?.auth).toBe("Bearer tok_secret");
 
@@ -231,7 +231,7 @@ describe("uploadRun", () => {
 
 		const fetchImpl: FetchLike = (input, init) => {
 			const req = input instanceof Request ? input : new Request(input, init);
-			if (req.url === "https://cloud.test/api/v1/runs") {
+			if (req.url === "https://cloud.test/api/v1/checks") {
 				return Promise.resolve(
 					jsonResponse({
 						id: "run_456",
@@ -251,7 +251,7 @@ describe("uploadRun", () => {
 				putUrls.push(req.url);
 				return Promise.resolve(new Response(null, { status: 200 }));
 			}
-			if (req.url === "https://cloud.test/api/v1/runs/run_456/finalize") {
+			if (req.url === "https://cloud.test/api/v1/checks/run_456/finalize") {
 				finalizedCalled = true;
 				return Promise.resolve(jsonResponse({ missing: ["lint"] }));
 			}
@@ -261,7 +261,7 @@ describe("uploadRun", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(baseParams, {
+		await uploadChecks(baseParams, {
 			apiUrl: "https://cloud.test",
 			resolveToken: async () => ({ token: "tok_secret", source: "store" }),
 			fetchImpl,
@@ -285,7 +285,7 @@ describe("uploadRun", () => {
 	test("treats 400 'already exists' on a PUT as uploaded", async () => {
 		const fetchImpl: FetchLike = (input, init) => {
 			const req = input instanceof Request ? input : new Request(input, init);
-			if (req.url === "https://cloud.test/api/v1/runs") {
+			if (req.url === "https://cloud.test/api/v1/checks") {
 				return Promise.resolve(
 					jsonResponse({
 						id: "run_789",
@@ -303,7 +303,7 @@ describe("uploadRun", () => {
 					}),
 				);
 			}
-			if (req.url === "https://cloud.test/api/v1/runs/run_789/finalize") {
+			if (req.url === "https://cloud.test/api/v1/checks/run_789/finalize") {
 				return Promise.resolve(jsonResponse({ missing: [] }));
 			}
 			return Promise.resolve(new Response("unexpected", { status: 500 }));
@@ -312,7 +312,7 @@ describe("uploadRun", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(
+		await uploadChecks(
 			{
 				...baseParams,
 				posts: [baseParams.posts[0]],
@@ -333,7 +333,7 @@ describe("uploadRun", () => {
 		);
 	});
 
-	test("warns about expired login on 401 from runs.create", async () => {
+	test("warns about expired login on 401 from checks.create", async () => {
 		const fetchImpl: FetchLike = async () =>
 			jsonResponse(
 				{
@@ -348,7 +348,7 @@ describe("uploadRun", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(baseParams, {
+		await uploadChecks(baseParams, {
 			apiUrl: "https://cloud.test",
 			resolveToken: async () => ({ token: "expired_tok", source: "store" }),
 			fetchImpl,
