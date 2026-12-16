@@ -21,6 +21,7 @@ export async function buildPrComment(
 ): Promise<string> {
 	const local = await localResults(sha).catch(() => ({
 		checks: [],
+		notRun: [],
 		runs: [],
 		screens: undefined,
 	}));
@@ -73,6 +74,7 @@ export async function buildPrComment(
 	return renderEmojiComment({
 		sha,
 		checks,
+		notRun: local.notRun.length > 0 ? local.notRun : undefined,
 		screens,
 		marker: LAPDOG_COMMENT_MARKER,
 	});

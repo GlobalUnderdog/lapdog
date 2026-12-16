@@ -336,6 +336,7 @@ export async function publish({
 					screens,
 					uploadedScreensId,
 				}),
+				notRun: local.notRun.length > 0 ? local.notRun : undefined,
 			}),
 		);
 	}

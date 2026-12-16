@@ -4,6 +4,8 @@ import { z } from "zod";
 export const MAX_LOG_BYTES = 10 * 1024 * 1024;
 export const LOG_TTL_DAYS = 30;
 export const CHECK_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export const WORKFLOW_CHECK_NAME_PATTERN =
+	/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)?$/;
 
 export const CheckNameSchema = z
 	.string()
@@ -11,6 +13,16 @@ export const CheckNameSchema = z
 		error:
 			'Check name must match /^[A-Za-z0-9][A-Za-z0-9._-]*$/ and must not contain ".."',
 	});
+
+export const WorkflowCheckNameSchema = z
+	.string()
+	.refine(
+		(name) => WORKFLOW_CHECK_NAME_PATTERN.test(name) && !name.includes(".."),
+		{
+			error:
+				'Check name must be "<name>" or "<workflow>/<job>" and must not contain ".."',
+		},
+	);
 
 export const RepoSchema = z
 	.string()
@@ -67,7 +79,7 @@ export type CreateRunOutput = z.infer<typeof CreateRunOutputSchema>;
 export type FinalizeRunOutput = z.infer<typeof FinalizeRunOutputSchema>;
 
 export const CreateCheckSchema = z.object({
-	name: CheckNameSchema,
+	name: WorkflowCheckNameSchema,
 	state: CheckStateSchema,
 	description: z.string(),
 	logBytes: z.number().int().nonnegative().optional(),

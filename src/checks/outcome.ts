@@ -8,6 +8,7 @@ import {
 import type { Check } from "../lib/check-config.js";
 import { isPosted, type PostedResult, type Result } from "./checks.js";
 import type { Plan } from "./plan.js";
+import type { NotRunJob } from "./workflow-scan.js";
 
 export function resultPost(result: PostedResult): StatusPost {
 	const context = statusContext(result.check.name);
@@ -28,10 +29,23 @@ export function resultPost(result: PostedResult): StatusPost {
 				result.duration,
 				result.timedOut ? "timeout" : `exit ${result.code}`,
 			);
+		case "error":
+			return {
+				context,
+				state: "error",
+				description: result.timedOut
+					? `timed out in ${result.duration}s`
+					: (result.errorReason ?? "act exited without a result"),
+			};
 	}
 }
 
-export function outcome(plan: Plan, results: Result[], sha: string) {
+export function outcome(
+	plan: Plan,
+	results: Result[],
+	sha: string,
+	notRun: NotRunJob[] = [],
+) {
 	const byName = new Map(
 		[...plan.skipped, ...results].map((result) => [result.check.name, result]),
 	);
@@ -40,53 +54,75 @@ export function outcome(plan: Plan, results: Result[], sha: string) {
 	);
 	const posted = ordered.filter(isPosted);
 	const logs = posted.filter(
-		(result) => result.status === "passed" || result.status === "failed",
+		(result) =>
+			result.status === "passed" ||
+			result.status === "failed" ||
+			(result.status === "error" && result.log !== undefined),
 	);
 	const states = ordered.map((result) =>
 		result.status === "reused" ? result.outcome.status : result.status,
 	);
 	const failed = states.filter((status) => status === "failed").length;
 	const blocked = states.filter((status) => status === "blocked").length;
-	const failures = failed + blocked;
+	const errored = states.filter((status) => status === "error").length;
+	const failures = failed + blocked + errored;
 	const passed = states.filter((status) => status === "passed").length;
 	const pathSkipped = states.filter(
 		(status) => status === "path-skipped",
 	).length;
-	const counts = (
-		failures > 0
+	const countEntries = [
+		...(failures > 0
 			? ([
 					[failed, "failed"],
 					[blocked, "blocked"],
+					[errored, "errored"],
 				] as const)
 			: ([
 					[passed, "passed"],
 					[pathSkipped, "path-skipped"],
-				] as const)
-	)
+				] as const)),
+		...(notRun.length > 0 ? ([[notRun.length, "not run"]] as const) : []),
+	];
+	const counts = countEntries
 		.filter(([count]) => count > 0)
 		.map(([count, label]) => `${count} ${label}`)
 		.join(", ");
 
+	const noRunMessage =
+		posted.length === 0
+			? plan.selected.length > 0
+				? `0 Checks run on ${sha.slice(0, 7)}; ${counts}. --force runs them again`
+				: `0 Checks run on ${sha.slice(0, 7)}; ${counts}`
+			: undefined;
+
 	return {
 		results: ordered,
+		notRun,
 		logs,
-		width: Math.max(0, ...plan.selected.map((check) => check.name.length)),
+		width: Math.max(
+			0,
+			...plan.selected.map((check) => check.name.length),
+			...notRun.map((entry) => entry.job.length),
+		),
 		selected: plan.selected.length,
+		notRunCount: notRun.length,
 		failures,
 		posts: [
 			...posted.filter((result) => result.status === "path-skipped"),
 			...posted.filter((result) => result.status !== "path-skipped"),
 		].map(resultPost),
-		message:
-			posted.length === 0
-				? `0 Checks run on ${sha.slice(0, 7)}; ${counts}. --force runs them again`
-				: undefined,
+		message: noRunMessage,
 		exitCode: failures > 0 ? 1 : 0,
 	};
 }
 
 export function postingOutcome(
-	run: Pick<ReturnType<typeof outcome>, "selected" | "failures" | "exitCode">,
+	run: Pick<
+		ReturnType<typeof outcome>,
+		"selected" | "failures" | "exitCode"
+	> & {
+		notRunCount?: number;
+	},
 	repo: string,
 	sha: string,
 	{
@@ -99,9 +135,15 @@ export function postingOutcome(
 		finalFailures: number;
 	},
 ) {
-	const totals = run.failures
-		? `${run.failures} of ${run.selected} Checks failed`
-		: `all ${run.selected} Checks passed`;
+	const notRunSuffix =
+		run.notRunCount && run.notRunCount > 0
+			? `, ${run.notRunCount} not run`
+			: "";
+	const totals = `${
+		run.failures
+			? `${run.failures} of ${run.selected} Checks failed`
+			: `all ${run.selected} Checks passed`
+	}${notRunSuffix}`;
 	return {
 		message:
 			posted > 0

@@ -88,6 +88,20 @@ unit  passed   7s
 posted 1 Commit Status to 3f9c2ab; all 1 Checks passed
 ```
 
+In a repository without `lapdog.yml`, run its GitHub Actions workflow directly in Docker through [nektos/act](https://nektosact.com) (`>= 0.2.99`):
+
+```console
+$ lapdog checks --from-workflow .github/workflows/ci.yml
+ci.yml/lint        passed  41s
+ci.yml/test        passed  182s
+ci.yml/e2e         not run  needs secret DATABASE_URL
+ci.yml/macos-test  not run  runs-on macos-latest
+
+posted 2 Commit Statuses to rin/parser 3f9c2ab; all 2 Checks passed, 2 not run
+```
+
+Each runnable job becomes a Check (`lapdog/<workflow file>/<job id>`). Jobs that need secrets (other than `GITHUB_TOKEN`), macOS/Windows runners, or exclude forks are marked `not run` with their reason and post no Commit Status.
+
 Checks are declared in `lapdog.yml` at the repository root, as a list:
 
 ```yaml

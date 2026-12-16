@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { uploadChecks } from "../cloud/upload.js";
 import type { Ports } from "../core/ports.js";
@@ -10,6 +10,17 @@ import {
 	statusContext,
 } from "../core/status.js";
 import { type Check, loadChecks } from "../lib/check-config.js";
+import {
+	buildActArgs,
+	checkAct,
+	checkDocker,
+	ensureDockerImages,
+	killRunningAct,
+	prepareNeutralCopy,
+	removeNeutralCopy,
+	runActProcess,
+	terminateRunningAct,
+} from "../lib/clis/act.js";
 import { checkAuth, checkCommit } from "../lib/clis/gh.js";
 import * as git from "../lib/clis/git.js";
 import {
@@ -27,6 +38,7 @@ import {
 import { postStatus, statuses } from "../lib/github.js";
 import { lockAndReExec } from "../lib/lock.js";
 import { postPrComment } from "../lib/pr-comment.js";
+import { ActEventTracker } from "./act-events.js";
 import {
 	killRunningChecks,
 	type PostedResult,
@@ -43,6 +55,43 @@ import {
 import { planRun } from "./plan.js";
 import { printCheckResults, printFailurePreviews } from "./report.js";
 import { type Event, resolveJobs, start, step } from "./schedule.js";
+import {
+	type ScannedWorkflow,
+	scanWorkflow,
+	trimWorkflow,
+} from "./workflow-scan.js";
+
+type WorkflowSource = {
+	relPath: string;
+	yamlText: string;
+	scanned: ScannedWorkflow;
+};
+
+async function loadWorkflowSource(
+	workflowPath: string,
+): Promise<WorkflowSource> {
+	const root = process.cwd();
+	const absPath = resolve(root, workflowPath);
+	const relPath = relative(root, absPath);
+	if (relPath.startsWith("..") || relPath === "") {
+		throw new Error(
+			`error: workflow file must be inside the repository: ${workflowPath}`,
+		);
+	}
+	let yamlText: string;
+	try {
+		yamlText = await readFile(absPath, "utf8");
+	} catch {
+		throw new Error(`error: workflow file not found: ${workflowPath}`);
+	}
+	const scanned = scanWorkflow(relPath, yamlText);
+	await checkDocker();
+	await checkAct();
+	await ensureDockerImages(scanned.images, (image) => {
+		console.error(`pulling ${image} (first run only)`);
+	});
+	return { relPath, yamlText, scanned };
+}
 
 async function preflight(options: Options) {
 	const dirty = await git.workingTreeStatus();
@@ -65,7 +114,17 @@ async function preflight(options: Options) {
 			"error: no GitHub token; run gh auth login, then lapdog checks",
 		);
 	}
-	const config = await loadChecks();
+	let checks: Check[];
+	let jobs: number | undefined;
+	let workflow: WorkflowSource | undefined;
+	if (options.fromWorkflow === undefined) {
+		const config = await loadChecks();
+		checks = config.checks;
+		jobs = config.jobs;
+	} else {
+		workflow = await loadWorkflowSource(options.fromWorkflow);
+		checks = workflow.scanned.checks;
+	}
 	const sha = await git.headCommit();
 	if (options.noPush) {
 		try {
@@ -76,7 +135,7 @@ async function preflight(options: Options) {
 			);
 		}
 	}
-	return { ...config, branch, defaultBranch, sha };
+	return { checks, jobs, workflow, branch, defaultBranch, sha };
 }
 
 // Handlers are installed before preflight: that early handler just exits
@@ -176,6 +235,7 @@ function installSignalHandlers(state: RunState) {
 	const exit = () => {
 		killInFlightCommands();
 		killRunningChecks();
+		killRunningAct();
 		process.exit(130);
 	};
 	const onSignal = () => {
@@ -188,7 +248,7 @@ function installSignalHandlers(state: RunState) {
 		const completed = new Map(state.results);
 		void (async () => {
 			try {
-				await terminateRunningChecks();
+				await Promise.all([terminateRunningChecks(), terminateRunningAct()]);
 				await postShutdownStatuses(state, completed, deadline);
 			} finally {
 				exit();
@@ -273,7 +333,152 @@ function runScheduled(
 	});
 }
 
+async function runWorkflowWithAct(
+	workflow: WorkflowSource,
+	run: Check[],
+	state: RunState,
+	jobs: number | undefined,
+	root: string,
+	ports: Ports,
+): Promise<{ results: Result[]; announceFailures: number }> {
+	if (run.length === 0) return { results: [], announceFailures: 0 };
+
+	const keepJobIds = new Set(
+		run.map((check) => workflow.scanned.jobIds.get(check.name) ?? check.name),
+	);
+	const trimmedWorkflowYaml = trimWorkflow(workflow.yamlText, keepJobIds);
+	const slug = await repoSlug();
+	const repoName = slug.split("/")[1] ?? "repo";
+	const copyDir = await prepareNeutralCopy({
+		root,
+		sha: state.sha,
+		repoName,
+		workflowRelPath: workflow.relPath,
+		trimmedWorkflowYaml,
+	});
+
+	const tracker = new ActEventTracker(
+		run,
+		workflow.scanned.jobIds,
+		workflow.scanned.matrixLegs,
+	);
+	const pendingByCheck = new Map<string, Promise<void>>();
+	let announceFailures = 0;
+
+	const timeoutMs = Math.max(
+		1_000,
+		run.reduce((sum, check) => sum + check.timeout * 1000, 0),
+	);
+	const args = buildActArgs({
+		event: workflow.scanned.event,
+		workflowPath: workflow.relPath,
+		jobs,
+		platforms: workflow.scanned.platforms,
+	});
+
+	try {
+		const actResult = await runActProcess({
+			args,
+			cwd: copyDir,
+			timeoutMs,
+			signal: state.stop.signal,
+			onLine: (line) => {
+				if (state.stop.signal.aborted) return;
+				const events = tracker.ingestLine(line, ports.now().getTime());
+				for (const event of events) {
+					if (event.type === "pending") {
+						console.error(`running ${event.check.name}…`);
+						const post = postStatus(
+							pendingStatus(event.check.name),
+							state.sha,
+						).then((posted) => {
+							if (posted) {
+								state.pendingPosted.add(statusContext(event.check.name));
+							} else {
+								announceFailures += 1;
+							}
+						});
+						state.pendingDone.add(post);
+						pendingByCheck.set(event.check.name, post);
+						void post.finally(() => {
+							state.pendingDone.delete(post);
+						});
+					} else if (event.type === "finished") {
+						state.results.set(event.result.check.name, event.result);
+						const pending = pendingByCheck.get(event.result.check.name);
+						const post = resultPost(event.result);
+						if (pending) {
+							void pending.then(() => {
+								if (!state.stop.signal.aborted) void postFinal(state, post);
+							});
+						} else {
+							void postFinal(state, post);
+						}
+					}
+				}
+			},
+		});
+
+		if (state.stop.signal.aborted) {
+			return { results: [...state.results.values()], announceFailures };
+		}
+		await Promise.all(state.pendingDone);
+		const results = tracker.finalize(ports.now().getTime(), {
+			timedOut: actResult.timedOut,
+		});
+		for (const res of results) {
+			state.results.set(res.check.name, res);
+		}
+		return { results, announceFailures };
+	} finally {
+		await removeNeutralCopy(copyDir);
+	}
+}
+
+async function writeRunLogs(
+	logDir: string,
+	sha: string,
+	result: ReturnType<typeof outcome>,
+	workflow?: WorkflowSource,
+): Promise<void> {
+	for (const log of result.logs) {
+		const logPath = join(logDir, `${log.check.name}.log`);
+		await mkdir(dirname(logPath), { recursive: true });
+		await writeFile(logPath, log.log ?? "");
+		const post = result.posts.find(
+			(p) => p.context === statusContext(log.check.name),
+		);
+		if (post) {
+			await writeFile(
+				join(logDir, `${log.check.name}.json`),
+				JSON.stringify({ sha, post }),
+			);
+		}
+	}
+	if (workflow) {
+		const notRunPath = join(
+			logDir,
+			workflow.scanned.workflowFile,
+			"not-run.json",
+		);
+		if (result.notRun.length > 0) {
+			await mkdir(dirname(notRunPath), { recursive: true });
+			await writeFile(
+				notRunPath,
+				JSON.stringify({
+					sha,
+					workflowFile: workflow.scanned.workflowFile,
+					notRun: result.notRun.map(({ job, reason }) => ({ job, reason })),
+				}),
+			);
+		} else {
+			await rm(notRunPath, { force: true }).catch(() => undefined);
+		}
+	}
+}
+
 type Options = {
+	fromWorkflow?: string;
 	force: boolean;
 	noPush: boolean;
 	noUpload?: boolean;
@@ -345,30 +550,33 @@ export async function runChecks(options: Options, ports: Ports) {
 		const gitDir = await resolveGitDir();
 		const logDir = join(gitDir, "lapdog", "logs", info.sha.slice(0, 7));
 		if (state.stop.signal.aborted) return;
-		const { results: ran, announceFailures } = await runScheduled(
-			plan.run,
-			state,
-			resolveJobs(options.jobs, info.jobs),
-			process.cwd(),
-			ports,
-		);
+		const { results: ran, announceFailures } = info.workflow
+			? await runWorkflowWithAct(
+					info.workflow,
+					plan.run,
+					state,
+					options.jobs,
+					process.cwd(),
+					ports,
+				)
+			: await runScheduled(
+					plan.run,
+					state,
+					resolveJobs(options.jobs, info.jobs),
+					process.cwd(),
+					ports,
+				);
 		if (state.stop.signal.aborted) return; // the signal handler posts and exits 130
 		state.phase = "posting";
-		const result = outcome(plan, ran, info.sha);
-		if (result.logs.length > 0) await mkdir(logDir, { recursive: true });
-		for (const log of result.logs) {
-			await writeFile(join(logDir, `${log.check.name}.log`), log.log ?? "");
-			const post = result.posts.find(
-				(p) => p.context === statusContext(log.check.name),
-			);
-			if (post)
-				await writeFile(
-					join(logDir, `${log.check.name}.json`),
-					JSON.stringify({ sha: info.sha, post }),
-				);
-		}
+		const result = outcome(
+			plan,
+			ran,
+			info.sha,
+			info.workflow?.scanned.notRun ?? [],
+		);
+		await writeRunLogs(logDir, info.sha, result, info.workflow);
 		let exitCode = result.exitCode;
-		printCheckResults(result.results, result.width, ports.now());
+		printCheckResults(result.results, result.width, ports.now(), result.notRun);
 		await printFailurePreviews(result.results, logDir, info.sha);
 		if (result.message === undefined) {
 			const run = state;
@@ -440,7 +648,7 @@ export async function runChecks(options: Options, ports: Ports) {
 			state.stopScheduling?.();
 			state.stop.abort();
 			const completed = new Map(state.results);
-			await terminateRunningChecks();
+			await Promise.all([terminateRunningChecks(), terminateRunningAct()]);
 			await postShutdownStatuses(
 				state,
 				completed,

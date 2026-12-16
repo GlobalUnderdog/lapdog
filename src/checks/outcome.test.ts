@@ -226,3 +226,50 @@ test("shutdown can post a completed Check even if its pending post failed", () =
 		},
 	]);
 });
+
+test("not-run jobs appear in postingOutcome summary without posting Commit Statuses or failing exit code", () => {
+	const plan = planRun(checks, {
+		only: ["lint"],
+		force: false,
+		latest: new Map(),
+		changed: [],
+	});
+	const notRun = [
+		{ job: "ci.yml/e2e", jobId: "e2e", reason: "needs secret DATABASE_URL" },
+		{ job: "ci.yml/mac", jobId: "mac", reason: "runs-on macos-latest" },
+	];
+	const report = outcome(
+		plan,
+		[{ check: lint, status: "passed", duration: 1 }],
+		sha,
+		notRun,
+	);
+	expect(report.posts).toHaveLength(1);
+	expect(report.exitCode).toBe(0);
+	expect(report.notRunCount).toBe(2);
+	expect(
+		postingOutcome(report, "rin/parser", sha, {
+			posted: 1,
+			pendingFailures: 0,
+			finalFailures: 0,
+		}),
+	).toEqual({
+		exitCode: 0,
+		message:
+			"\nposted 1 Commit Status to rin/parser abcdef1; all 1 Checks passed, 2 not run",
+	});
+});
+
+test("workflow with only not-run jobs exits 0 with no Commit Statuses", () => {
+	const plan = planRun([], {
+		force: false,
+		latest: new Map(),
+		changed: [],
+	});
+	const report = outcome(plan, [], sha, [
+		{ job: "ci.yml/mac", jobId: "mac", reason: "runs-on macos-latest" },
+	]);
+	expect(report.posts).toEqual([]);
+	expect(report.exitCode).toBe(0);
+	expect(report.message).toBe("0 Checks run on abcdef1; 1 not run");
+});

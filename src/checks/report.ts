@@ -2,11 +2,13 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { elapsedSince } from "../lib/elapsed.js";
 import type { Result } from "./checks.js";
+import type { NotRunJob } from "./workflow-scan.js";
 
 export function printCheckResults(
 	results: Result[],
 	width: number,
 	now: Date,
+	notRun: NotRunJob[] = [],
 ): void {
 	for (const result of results) {
 		const name = result.check.name.padEnd(width);
@@ -24,12 +26,18 @@ export function printCheckResults(
 			if (final.status === "failed") {
 				if (final.timedOut) details.push("timeout");
 				else if (final.code !== undefined) details.push(`exit ${final.code}`);
+			} else if (final.status === "error") {
+				if (final.timedOut) details.push("timeout");
+				else if (final.errorReason) details.push(final.errorReason);
 			}
 		}
 		if (result.status === "reused") details.push(reuseNote(result, now));
 		console.log(
 			`${name}  ${label}${details.length > 0 ? `  ${details.join(", ")}` : ""}`,
 		);
+	}
+	for (const entry of notRun) {
+		console.log(`${entry.job.padEnd(width)}  not run  ${entry.reason}`);
 	}
 }
 
@@ -51,7 +59,8 @@ export async function printFailurePreviews(
 ): Promise<void> {
 	for (const result of results) {
 		const reused = result.status === "reused";
-		if ((reused ? result.outcome.status : result.status) !== "failed") continue;
+		const status = reused ? result.outcome.status : result.status;
+		if (status !== "failed" && status !== "error") continue;
 		const path = join(logDir, `${result.check.name}.log`);
 		const log = reused
 			? await readFile(path, "utf8").catch(() => undefined)

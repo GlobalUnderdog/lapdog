@@ -24,9 +24,15 @@ export type CommentScreens = {
 	stories: CommentScreenStory[];
 };
 
+export type CommentNotRun = {
+	job: string;
+	reason: string;
+};
+
 export type EmojiCommentInput = {
 	sha: string;
 	checks: CommentCheck[];
+	notRun?: CommentNotRun[];
 	screens?: CommentScreens;
 	marker?: string;
 };
@@ -130,6 +136,9 @@ export function renderEmojiComment(
 		(check) =>
 			`- ${stateIcon(check.state)} \`${check.context}\` ${check.description}`,
 	);
+	for (const entry of input.notRun ?? []) {
+		bullets.push(`- ⏭️ not run: \`${entry.job}\` (${entry.reason})`);
+	}
 	if (input.screens) {
 		const count = input.screens.stories.length;
 		const icon = count > 0 ? "❌" : "✅";
@@ -210,11 +219,13 @@ export function renderShareMarkdown({
 	repo,
 	commit,
 	records,
+	notRun,
 }: {
 	shareUrl: string;
 	repo: string;
 	commit: string;
 	records: ShareBadgeRecord[];
+	notRun?: CommentNotRun[];
 }): string {
 	const sha7 = commit.slice(0, 7);
 	const base = shareUrl.replace(/\/+$/, "");
@@ -233,9 +244,13 @@ export function renderShareMarkdown({
 		const link = `${base}#screens`;
 		return `[![${alt}](${img})](${link})`;
 	});
+	const notRunLines = (notRun ?? []).map(
+		(entry) => `not run: ${entry.job} (${entry.reason})`,
+	);
 	return [
 		`### lapdog · \`${sha7}\` · ran on the contributor's machine, not your CI`,
 		...(badges.length > 0 ? [badges.join("\n")] : []),
+		...(notRunLines.length > 0 ? [notRunLines.join("\n")] : []),
 		`Logs and the exact commands: ${base}`,
 	].join("\n\n");
 }

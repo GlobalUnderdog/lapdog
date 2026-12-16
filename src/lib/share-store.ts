@@ -103,27 +103,77 @@ async function readLocalRuns(sha: string): Promise<LocalRunResult[]> {
 		.map(([, entry]) => entry);
 }
 
+const notRunFileSchema = z.object({
+	sha: z.string(),
+	notRun: z.array(
+		z.object({
+			job: z.string(),
+			reason: z.string(),
+		}),
+	),
+});
+
+export type LocalNotRun = {
+	job: string;
+	reason: string;
+};
+
+async function collectChecksFromDir(
+	dir: string,
+	sha: string,
+	prefix: string,
+	checks: LocalCheckResult[],
+	notRun: LocalNotRun[],
+): Promise<void> {
+	const entries =
+		(await optional(() => readdir(dir, { withFileTypes: true }))) ?? [];
+	entries.sort((a, b) => a.name.localeCompare(b.name));
+	for (const entry of entries) {
+		if (entry.isDirectory() && prefix === "") {
+			await collectChecksFromDir(
+				join(dir, entry.name),
+				sha,
+				`${entry.name}/`,
+				checks,
+				notRun,
+			);
+			continue;
+		}
+		if (!entry.isFile()) continue;
+		if (entry.name === "not-run.json") {
+			const raw = await optional(() => readFile(join(dir, entry.name), "utf8"));
+			if (!raw) continue;
+			const parsed = notRunFileSchema.safeParse(JSON.parse(raw));
+			if (parsed.success && parsed.data.sha === sha) {
+				notRun.push(...parsed.data.notRun);
+			}
+			continue;
+		}
+		if (!entry.name.endsWith(".log")) continue;
+		const baseName = entry.name.slice(0, -4);
+		const name = `${prefix}${baseName}`;
+		const context = statusContext(name);
+		const raw = await optional(() =>
+			readFile(join(dir, `${baseName}.json`), "utf8"),
+		);
+		if (!raw) continue;
+		const parsedEntry = JSON.parse(raw);
+		if (parsedEntry.sha !== sha || parsedEntry.post?.context !== context)
+			continue;
+		checks.push({
+			name,
+			post: parsedEntry.post as StatusPost,
+			path: join(dir, entry.name),
+		});
+	}
+}
+
 export async function localResults(sha: string) {
 	const root = join(await resolveGitDir(), "lapdog");
 	const dir = join(root, "logs", sha.slice(0, 7));
-	const files = (await optional(() => readdir(dir))) ?? [];
 	const checks: LocalCheckResult[] = [];
-	for (const file of files.sort()) {
-		if (!file.endsWith(".log")) continue;
-		const name = file.slice(0, -4);
-		const context = statusContext(name);
-		const raw = await optional(() =>
-			readFile(join(dir, `${name}.json`), "utf8"),
-		);
-		if (!raw) continue;
-		const entry = JSON.parse(raw);
-		if (entry.sha !== sha || entry.post?.context !== context) continue;
-		checks.push({
-			name,
-			post: entry.post as StatusPost,
-			path: join(dir, file),
-		});
-	}
+	const notRun: LocalNotRun[] = [];
+	await collectChecksFromDir(dir, sha, "", checks, notRun);
 	const runs = await readLocalRuns(sha);
 	const outDir = join(root, "screens", sha);
 	const raw = await optional(() =>
@@ -142,7 +192,7 @@ export async function localResults(sha: string) {
 			screens = { ...parsed, outDir, attachments };
 		}
 	}
-	return { checks, runs, screens };
+	return { checks, notRun, runs, screens };
 }
 
 export const readLog = (path: string) => readFile(path, "utf8");

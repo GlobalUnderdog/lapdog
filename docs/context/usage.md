@@ -117,6 +117,30 @@ The lock is an advisory `flock` on `~/.cache/lapdog.lock`. `$LAPDOG_LOCK` moves 
 
 ---
 
+## Run from a GitHub Actions workflow
+
+`lapdog checks --from-workflow <path>` runs a repository's own GitHub Actions workflow in Docker through [nektos/act](https://nektosact.com) (`>= 0.2.99`), with no `lapdog.yml`.
+
+```console
+$ lapdog checks --from-workflow .github/workflows/ci.yml
+pulling catthehacker/ubuntu:act-latest (first run only)
+ci.yml/lint        passed  41s
+ci.yml/test        passed  182s
+ci.yml/build       passed  55s
+ci.yml/e2e         not run  needs secret DATABASE_URL
+ci.yml/macos-test  not run  runs-on macos-latest
+
+posted 3 Commit Statuses to rin/parser a41e0d7; all 3 Checks passed, 2 not run
+```
+
+- **Preflight:** requires a Clean Tree, `gh` auth, `docker info`, and `act >= 0.2.99`. Missing `docker` or `act` exits 1 with an install hint before pushing or posting. Required Docker images (`catthehacker/ubuntu:act-latest` and any `services:`/`container:` images) are pulled before any Check starts.
+- **Scan:** lapdog parses the workflow YAML before running `act`. Jobs that use macOS or Windows runners (directly, in an array, or via a matrix), reference `secrets.X` other than `GITHUB_TOKEN`, exclude forks in `if:`, or `needs:` a Not Run job are marked `not run` with a reason and removed from the trimmed workflow copy.
+- **Naming:** runnable jobs are named `<workflow file>/<job id>` and post `lapdog/<workflow file>/<job id>`. Logs go to `.git/lapdog/logs/<sha>/<workflow file>/<job id>.log`.
+- **Not Run:** Not Run jobs post no Commit Status and do not change the exit code. Their reasons are saved locally and shown in PR comments and `lapdog share --markdown`.
+- **Single act process:** one `act` process runs all planned jobs against a trimmed copy of the workflow in `/tmp/lapdog/<repo>` (deleted after the Run), with `--container-daemon-socket -` and no `GITHUB_TOKEN`. `--jobs` maps to `act --concurrent-jobs`, `--only` and reuse work identically to `lapdog.yml`, and jobs without `timeout-minutes` default to 30 minutes.
+
+---
+
 ## Run all Checks
 
 The Runner pushes first, then posts a `pending` Commit Status (`running…`) for every Check about to run — so the PR shows the Run in progress — then runs the Checks — a Check with `depends_on` starts once its dependencies have passed; independent Checks run in parallel, all of them at once by default, or up to the `jobs` value in `lapdog.yml` or `--jobs N` at a time — and posts every result, even after one fails. Check lines print in `lapdog.yml` list order once every Check has finished, so stdout stays stable while Checks interleave; live progress (`running lint…`) goes to stderr. The samples below show stdout and stderr together, as a terminal does.
@@ -290,7 +314,7 @@ No PR is needed. Commit Statuses attach to the commit and appear once a PR is op
 
 | Code  | Meaning                                                                              |
 | ----- | ------------------------------------------------------------------------------------ |
-| `0`   | Every Check passed or was path-skipped.                                              |
+| `0`   | Every Check passed, was path-skipped, or was not run.                                |
 | `1`   | A Check failed or was blocked, or the Run could not start. The output says which.    |
 | `2`   | Unknown option or extra argument. Nothing ran.                                       |
 | `130` | Interrupted (SIGINT/SIGTERM/SIGHUP); unfinished Checks posted `error`/`interrupted`. |
@@ -303,42 +327,46 @@ No PR is needed. Commit Statuses attach to the commit and appear once a PR is op
 $ lapdog checks --help
 Usage: lapdog checks [options]
 
-Push the current branch, run every Check in lapdog.yml, and post one
-Commit Status (lapdog/<check>) per Check to the pushed commit on GitHub.
+Push the current branch, run every Check in lapdog.yml (or a GitHub Actions
+workflow with --from-workflow), and post one Commit Status (lapdog/<check>)
+per Check to the pushed commit on GitHub.
 Each Check posts pending ("running…") while it runs, then its final state.
 A Check with depends_on starts once its dependencies have passed; one whose
 dependency failed is blocked and reports what it depends on. A Check with
 run_if_changed runs only when changed files match its GitHub Actions-style globs;
 use ! patterns for exclusions. Prints one line
-per Check in lapdog.yml list order; logs go to .git/lapdog/logs/<sha>/.
+per Check in config order; logs go to .git/lapdog/logs/<sha>/.
 
 Options:
-  --force          run every Check, even ones with results on this
-                   commit (default: reuse them; path filters still apply)
-  --only <names>   run only the named Checks plus what they depend on,
-                   comma-separated; the rest keep their Commit Statuses
-                   from earlier Runs
-  --no-push        don't push; HEAD must already be on GitHub (default: push)
-  --no-upload      don't upload the Run and logs when logged in
-  -j, --jobs <N>   run up to N Checks at once (default: the jobs value in
-                   lapdog.yml, or all Checks at once)
-  --lock <path>    take this lock file so only one Run happens at a time;
-                   a Run waits its turn (default: $LAPDOG_LOCK, or
-                   ~/.cache/lapdog.lock)
-  --no-lock        don't wait for a lock; run alongside other Runs
-  -V, --version    print the version
-  -h, --help       print this help
+  --from-workflow <path>  run jobs from a GitHub Actions workflow file
+                          through act instead of lapdog.yml
+  --force                 run every Check, even ones with results on this
+                          commit (default: reuse them; path filters still apply)
+  --only <names>          run only the named Checks plus what they depend on,
+                          comma-separated; the rest keep their Commit Statuses
+                          from earlier Runs
+  --no-push               don't push; HEAD must already be on GitHub (default: push)
+  --no-upload             don't upload the Run and logs when logged in
+  -j, --jobs <N>          run up to N Checks at once (default: the jobs value in
+                          lapdog.yml, or all Checks at once)
+  --lock <path>           take this lock file so only one Run happens at a time;
+                          a Run waits its turn (default: $LAPDOG_LOCK, or
+                          ~/.cache/lapdog.lock)
+  --no-lock               don't wait for a lock; run alongside other Runs
+  -V, --version           print the version
+  -h, --help              print this help
 
 Examples:
-  lapdog checks              run after each commit
-  lapdog checks --force      re-run everything, e.g. to rule out a flaky pass
-  lapdog checks --only unit  run one Check, e.g. after fixing a failure
-  lapdog checks --no-push    the commit was already pushed some other way
-  lapdog checks --jobs 1     run Checks one at a time, e.g. if they conflict
-  lapdog checks --no-lock    don't wait for another Run to finish
+  lapdog checks                                          run after each commit
+  lapdog checks --from-workflow .github/workflows/ci.yml run a GitHub Actions workflow via act
+  lapdog checks --force                                  re-run everything, e.g. to rule out a flaky pass
+  lapdog checks --only unit                              run one Check, e.g. after fixing a failure
+  lapdog checks --no-push                                the commit was already pushed some other way
+  lapdog checks --jobs 1                                 run Checks one at a time, e.g. if they conflict
+  lapdog checks --no-lock                                don't wait for another Run to finish
 
 Exit codes:
-  0    every Check passed or was path-skipped
+  0    every Check passed, was path-skipped, or was not run
   1    a Check failed or was blocked, or the Run could not start
   2    unknown option or argument
   130  interrupted (Ctrl-C, SIGTERM, or SIGHUP): running Checks are killed and the

@@ -11,10 +11,11 @@ import { startCheck } from "../lib/clis/process.js";
 export type PostedResult = {
 	check: Check;
 	// Named as in docs/context/check-states.md.
-	status: "passed" | "failed" | "blocked" | "path-skipped";
+	status: "passed" | "failed" | "blocked" | "path-skipped" | "error";
 	duration: number;
 	code?: number;
 	timedOut?: boolean;
+	errorReason?: string;
 	log?: string;
 	// Set when status is "blocked": every direct dependency that did not
 	// pass, in depends_on order.
@@ -135,8 +136,19 @@ function spawnCheck(
 	root: string,
 	duration: () => number,
 ): Promise<PostedResult> {
+	if (check.command === undefined) {
+		return Promise.resolve({
+			check,
+			status: "failed",
+			duration: duration(),
+			code: 1,
+			timedOut: false,
+			log: `lapdog: Check "${check.name}" has no shell command\n`,
+		});
+	}
+	const command = check.command;
 	return new Promise((resolve) => {
-		const child = startCheck(check.command, cwd, root);
+		const child = startCheck(command, cwd, root);
 		if (child.pid) running.add(child);
 		let output = "";
 		let settled = false;

@@ -167,3 +167,39 @@ test("renders share markdown with badges for checks and screens", () => {
 	);
 	expect(md).toContain(`Logs and the exact commands: ${shareUrl}`);
 });
+
+test("renders not-run jobs in PR comments and share markdown", () => {
+	const notRun = [
+		{ job: "ci.yml/e2e", reason: "needs secret DATABASE_URL" },
+		{ job: "ci.yml/macos-test", reason: "runs-on macos-latest" },
+	];
+	const comment = renderEmojiComment({
+		sha,
+		checks: [
+			{
+				context: "lapdog/ci.yml/lint",
+				state: "success",
+				description: "passed in 4s",
+			},
+		],
+		notRun,
+	});
+	expect(comment).toContain(
+		"- ⏭️ not run: `ci.yml/e2e` (needs secret DATABASE_URL)",
+	);
+	expect(comment).toContain(
+		"- ⏭️ not run: `ci.yml/macos-test` (runs-on macos-latest)",
+	);
+
+	const md = renderShareMarkdown({
+		shareUrl: "https://lapdog.globalunderdog.com/r/share1",
+		repo: "rin/parser",
+		commit: sha,
+		records: [
+			{ kind: "check", name: "ci.yml/lint", runId: "run1", state: "success" },
+		],
+		notRun,
+	});
+	expect(md).toContain("not run: ci.yml/e2e (needs secret DATABASE_URL)");
+	expect(md).toContain("not run: ci.yml/macos-test (runs-on macos-latest)");
+});

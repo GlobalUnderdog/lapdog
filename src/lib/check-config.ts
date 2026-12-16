@@ -232,7 +232,10 @@ export const ConfigSchema = ConfigInputSchema.superRefine(
 // The Check the Run executes: schema-derived, so the type and validation
 // cannot drift. Timeouts are resolved against the top-level default and
 // depends_on defaults to [], so both are always present downstream.
-export type Check = z.output<typeof ConfigSchema>["checks"][number];
+// `command` is required for lapdog.yml Checks and omitted for workflow Checks
+// executed through act.
+type ConfigCheck = z.output<typeof ConfigSchema>["checks"][number];
+export type Check = Omit<ConfigCheck, "command"> & { command?: string };
 
 // The Run's default job limit from lapdog.yml; --jobs overrides it.
 export type ConfigJobs = z.output<typeof ConfigSchema>["jobs"];
