@@ -44,6 +44,7 @@ fi
 if [ "$1" = api ]; then
   case "$*" in *" -f "*) ;; *) [ -n "${"${GH_API_LOG:-}"}" ] && printf '%s\n' "$2" >> "${"${GH_API_LOG}"}";; esac
   case "$2" in
+    */commits/*/status*page=2) echo '{"statuses":'"${"${GH_STATUSES_PAGE_2:-[]}"}"'}'; exit 0 ;;
     */commits/*/status*) echo '{"state":"'"${"${GH_COMBINED_STATE:-failure}"}"'","statuses":'"${"${GH_STATUSES:-[]}"}"'}'; exit 0 ;;
     */commits/*) [ "${"${GH_COMMIT_MISSING:-0}"}" = 1 ] && exit 1; echo '{}'; exit 0 ;;
     */statuses/*)
@@ -633,7 +634,7 @@ exec ${REAL_GIT} "$@"
 			GH_STATUSES: '[{"state":"success","context":"lapdog/unit"}]',
 		});
 		expect(result.status).toBe(0);
-		expect(result.stdout).toContain("unit   skipped  already passed");
+		expect(result.stdout).toMatch(/^unit +passed.*reused/m);
 		expect(result.stdout).toContain(
 			`posted 1 Commit Status to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
@@ -645,7 +646,7 @@ exec ${REAL_GIT} "$@"
 			throw new Error(`all skipped failed: ${result.stderr} ${result.stdout}`);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain(
-			`0 Checks run; all 2 already passed on ${repo.sha.slice(0, 7)}`,
+			`0 Checks run on ${repo.sha.slice(0, 7)}; 2 passed. --force runs them again`,
 		);
 		result = runChecks(repo, ["--force"], {
 			GH_STATUSES:
@@ -655,31 +656,58 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).toContain("posted 2 Commit Statuses");
 	});
 
-	test("MC-03: reruns a Check whose latest lapdog/* state is failure after an older success", async () => {
-		const repo = await makeRepo(
-			'checks:\n  - name: unit\n    command: "echo ran"\n',
-		);
+	test("MC-03: reuses the latest failure and displays its status URL without posting", async () => {
+		const repo = await makeRepo(`checks:
+  - name: unit
+    command: echo ran
+  - name: build
+    command: echo built
+    depends_on: [unit]
+`);
 		const logs = await mkdtemp(join(tmpdir(), "lapdog-mc03-"));
 		const apiLog = join(logs, "api.log");
 		const postLog = join(logs, "posts.log");
 		const result = runChecks(repo, [], {
-			GH_STATUSES: '[{"state":"failure","context":"lapdog/unit"}]',
+			GH_STATUSES: JSON.stringify(
+				Array.from({ length: 100 }, (_, i) => ({
+					state: "success",
+					context: `other-tool/${i}`,
+				})),
+			),
+			GH_STATUSES_PAGE_2: JSON.stringify([
+				{
+					state: "failure",
+					context: "lapdog/unit",
+					description: "failed in 7s (timeout)",
+					creator: { login: "sam" },
+					created_at: new Date().toISOString(),
+					target_url: "https://example.com/log",
+				},
+				{
+					state: "failure",
+					context: "lapdog/build",
+					description: "not run; depends on unit",
+				},
+				{ state: "success", context: "lapdog/unit" },
+			]),
 			GH_API_LOG: apiLog,
 			GH_POST_LOG: postLog,
 		});
-		expect(result.status).toBe(0);
-		expect(result.stdout).toContain("unit  passed");
-		expect(result.stdout).not.toContain("skipped");
-		expect(result.stdout).not.toContain("already passed");
-		const posts = await readFile(postLog, "utf8");
-		expect(posts).toContain(
-			"-f state=success -f context=lapdog/unit -f description=passed in 1s",
+		expect(result.status).toBe(1);
+		expect(result.stdout).toMatch(
+			/unit +failed +7s +timeout, reused, .* by sam/,
 		);
-		// The skip decision must read the combined endpoint, which reports only
-		// the latest state per context, never the full history endpoint.
+		expect(result.stdout).toContain("blocked  depends on unit, reused");
+		expect(result.stdout).toContain(
+			"1 failed, 1 blocked. --force runs them again",
+		);
+		expect(result.stdout).toContain("unit result: https://example.com/log");
+		expect(result.stderr).not.toContain("running unit");
+		expect(existsSync(postLog)).toBe(false);
 		const api = await readFile(apiLog, "utf8");
-		expect(api).toContain(`commits/${repo.sha}/status?per_page=100`);
+		expect(api).toContain(`commits/${repo.sha}/status?per_page=100&page=2`);
 		expect(api).not.toContain("/statuses/");
+		expect(api).not.toContain("/comments");
 	});
 
 	test("MC-04: ignores other tools' contexts and the combined top-level state when skipping", async () => {
@@ -732,14 +760,15 @@ exec ${REAL_GIT} "$@"
 			"b  latest status on GitHub is error (interrupted); running it again",
 		]);
 		expect(result.stdout).not.toContain("latest status on GitHub");
-		expect(result.stdout).toContain("d  skipped  already passed");
+		expect(result.stdout).toMatch(/^d +passed.*reused/m);
 		const posts = await readFile(postLog, "utf8");
-		for (const name of ["a", "b", "c"]) {
+		for (const name of ["a", "b"]) {
 			expect(posts).toContain(`state=pending -f context=lapdog/${name}`);
 			expect(posts).toMatch(
 				new RegExp(`state=(success|failure) .*context=lapdog/${name}`),
 			);
 		}
+		expect(posts).not.toContain("lapdog/c");
 		expect(posts).not.toContain("lapdog/d");
 	});
 
@@ -832,7 +861,7 @@ exec ${REAL_GIT} "$@"
 		});
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain(
-			`0 Checks run; all 2 already passed on ${repo.sha.slice(0, 7)}`,
+			`0 Checks run on ${repo.sha.slice(0, 7)}; 2 passed. --force runs them again`,
 		);
 		expect(await readIfPresent(postLog)).toBe("");
 	});
@@ -854,7 +883,7 @@ exec ${REAL_GIT} "$@"
 			GH_STATUSES: '[{"state":"success","context":"lapdog/pass"}]',
 		});
 		expect(result.status).toBe(1);
-		expect(result.stdout).toContain("pass  skipped  already passed");
+		expect(result.stdout).toMatch(/^pass +passed.*reused/m);
 		expect(result.stdout).toContain("fail  failed   1s  exit 3");
 		expect(result.stdout).not.toContain("other");
 		// The denominator is the selection (2), never the config (3), and one
@@ -920,7 +949,7 @@ exec ${REAL_GIT} "$@"
 				assert: ({ result, label, sha, posts, trace }) => {
 					expect(result.status, label).toBe(0);
 					expect(result.stdout, label).toContain(
-						`0 Checks run; all 1 already passed on ${sha.slice(0, 7)}`,
+						`0 Checks run on ${sha.slice(0, 7)}; 1 passed. --force runs them again`,
 					);
 					expect(result.stdout, label).not.toContain("all 2");
 					expect(posts, label).toBe("");
@@ -1024,7 +1053,7 @@ exec ${REAL_GIT} "$@"
 			GH_STATUSES: '[{"state":"success","context":"lapdog/done"}]',
 		});
 		expect(result.status).toBe(0);
-		expect(result.stdout).toContain("done  skipped  already passed");
+		expect(result.stdout).toMatch(/^done +passed.*reused/m);
 		const traceText = await readFile(trace, "utf8");
 		expect(traceText).toContain(
 			"-f state=pending -f context=lapdog/one -f description=running…",
@@ -1481,7 +1510,7 @@ exec ${REAL_GIT} "$@"
 			// The budget ran out mid-shutdown: the later posts were skipped.
 			expect(posts.match(/state=error/g)).toHaveLength(1);
 		} finally {
-			for (const name of ["a", "b", "c"]) {
+			for (const name of ["a", "b"]) {
 				const pgid = await pgidOf(name);
 				if (pgid === undefined) continue;
 				try {
@@ -2056,7 +2085,7 @@ exec ${REAL_GIT} "$@"
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(0);
-		expect(result.stdout).toContain("0 Checks run; all 1 already passed");
+		expect(result.stdout).toContain("0 Checks run on");
 		expect(result.stdout).not.toContain("no matching changes");
 		expect(await readIfPresent(postLog)).toBe("");
 	});

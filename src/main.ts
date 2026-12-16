@@ -3,7 +3,7 @@ import { Command, CommanderError } from "commander";
 import packageJson from "../package.json" with { type: "json" };
 import { configureAuth } from "./auth/command.js";
 import { configureChecks } from "./checks/command.js";
-import { configureRerun, configureRun } from "./run/command.js";
+import { configureRun } from "./run/command.js";
 import { configureScreens } from "./screens/command.js";
 import { configureShare } from "./share/command.js";
 import { configureSummary } from "./summary/command.js";
@@ -17,7 +17,17 @@ export async function main() {
 		.exitOverride();
 
 	configureRun(program.command("run"));
-	configureRerun(program.command("rerun"));
+	program
+		.command("rerun", { hidden: true })
+		.allowUnknownOption()
+		.allowExcessArguments()
+		.helpOption(false)
+		.action(() => {
+			console.error(
+				"rerun was removed; use lapdog run --commit <sha> --name <name> --force",
+			);
+			process.exitCode = 2;
+		});
 	configureAuth(program.command("auth"));
 	configureChecks(program.command("checks"), version);
 	configureScreens(program.command("screens"));

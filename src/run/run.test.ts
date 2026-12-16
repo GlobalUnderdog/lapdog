@@ -1,7 +1,8 @@
 import { expect, test, vi } from "vitest";
-import { defaultName, outcome } from "./outcome.js";
+import type { RunPorts } from "../core/ports.js";
+import { defaultName, outcome, resultPost } from "./outcome.js";
 import { run } from "./run.js";
-import { load, type RunRecord } from "./store.js";
+import { latestRecord, type RunRecord } from "./store.js";
 
 test("builds valid names up to the first flag", () => {
 	expect(defaultName(["pnpm", "db:migrate", "--dry-run"])).toBe(
@@ -20,7 +21,6 @@ const record: RunRecord = {
 	name: "hello",
 	command: { argv: ["true"], cwd: "." },
 	commit: "a".repeat(40),
-	cleanTree: true,
 	outcome: "passed",
 	exitCode: 0,
 	startedAt: new Date(0).toISOString(),
@@ -29,56 +29,142 @@ const record: RunRecord = {
 
 test("rejects unsupported record versions before replay", () => {
 	const store = {
-		read: () => ({ id: "abc", record: { ...record, version: 2 } }),
+		latest: () => ({ id: "abc", record: { ...record, version: 2 } }),
 		write: vi.fn(),
 	};
-	expect(() => load(store, "abc")).toThrow();
+	expect(() => latestRecord(store, record.commit, record.name)).toThrow();
 });
 
-test("uses the injected clock, command, store and status ports", async () => {
-	const postStatus = vi.fn().mockResolvedValue(undefined);
-	const write = vi.fn().mockReturnValue("abc");
-	const log = vi.fn();
-	const { name, command, commit } = record;
-	const result = await run(
-		{
-			now: vi
+function fixture(previous?: RunRecord) {
+	return {
+		now: vi
+			.fn()
+			.mockReturnValueOnce(new Date(0))
+			.mockReturnValue(new Date(2000)),
+		root: "/repo",
+		cwd: "/repo",
+		signal: new AbortController().signal,
+		status: vi.fn().mockResolvedValue(""),
+		statuses: vi.fn().mockResolvedValue(new Map()),
+		execute: vi.fn().mockResolvedValue({ exitCode: 0, files: [] }),
+		store: {
+			write: vi.fn().mockReturnValue("new"),
+			latest: vi
 				.fn()
-				.mockReturnValueOnce(new Date(0))
-				.mockReturnValueOnce(new Date(2000)),
-			signal: new AbortController().signal,
-			status: () => Promise.resolve(""),
-			execute: () => Promise.resolve({ exitCode: 0, files: [] }),
-			store: { write, read: vi.fn() },
-			postStatus,
-			repo: () => Promise.resolve("sam/parser"),
-			log,
+				.mockReturnValue(previous && { id: "abc", record: previous }),
 		},
-		"/repo",
-		{ name, command, commit },
-		{ status: true },
-	);
+		postStatus: vi.fn().mockResolvedValue(undefined),
+		repo: vi.fn().mockResolvedValue("sam/parser"),
+		commit: vi.fn().mockResolvedValue(record.commit),
+		log: vi.fn(),
+		temporary: vi.fn(),
+		add: vi.fn(),
+		remove: vi.fn(),
+	} satisfies RunPorts;
+}
+
+test("uses the injected clock, command, store and status ports", async () => {
+	const ports = fixture();
+	const result = await run(ports, record.name, record.command.argv, {
+		status: true,
+	});
 	expect(result).toEqual({ ...record, durationMs: 2000 });
-	expect(write).toHaveBeenCalledWith(result, []);
-	expect(log).toHaveBeenCalledWith(
-		`posted 1 Commit Status to sam/parser ${commit.slice(0, 7)}`,
-	);
-	expect(postStatus.mock.calls).toEqual([
+	expect(ports.store.write).toHaveBeenCalledWith(result, []);
+	expect(ports.postStatus.mock.calls).toEqual([
 		[
 			{
 				context: "lapdog/run/hello",
 				state: "pending",
 				description: "running…",
 			},
-			commit,
+			record.commit,
 		],
-		[
-			{
-				context: "lapdog/run/hello",
-				state: "success",
-				description: "passed in 2s",
-			},
-			commit,
-		],
+		[resultPost(result), record.commit],
 	]);
 });
+
+test.each([
+	{ previous: false, argv: [], force: false, action: "missing" },
+	{ previous: false, argv: [], force: true, action: "missing" },
+	{ previous: false, argv: ["true"], force: false, action: "run" },
+	{ previous: false, argv: ["true"], force: true, action: "run" },
+	{ previous: true, argv: [], force: false, action: "reuse" },
+	{ previous: true, argv: ["true"], force: false, action: "reuse" },
+	{
+		previous: true,
+		argv: ["true"],
+		force: false,
+		cwd: "/repo/sub",
+		action: "run",
+	},
+	{ previous: true, argv: ["false"], force: false, action: "run" },
+	{ previous: true, argv: [], force: true, action: "compare" },
+	{ previous: true, argv: ["false"], force: true, action: "compare" },
+])(
+	"$action (previous=$previous, argv=$argv, force=$force, cwd=$cwd)",
+	async ({ previous, argv, force, cwd, action }) => {
+		const failed = {
+			...record,
+			outcome: "failed",
+			exitCode: 17,
+		} satisfies RunRecord;
+		const ports = fixture(previous ? failed : undefined);
+		if (cwd) ports.cwd = cwd;
+		const result = run(ports, record.name, argv, { force });
+		if (action === "missing") {
+			await expect(result).rejects.toThrow(
+				'no run "hello" at aaaaaaa; pass the command after --',
+			);
+		} else if (action === "reuse") {
+			await expect(result).resolves.toEqual(failed);
+			expect(ports.log).toHaveBeenCalledWith(
+				expect.stringContaining("reused abc"),
+			);
+		} else {
+			await expect(result).resolves.toMatchObject({ outcome: "passed" });
+			expect(ports.execute).toHaveBeenCalledWith(
+				argv.length > 0 ? argv : ["true"],
+				ports.cwd,
+				"/repo",
+				undefined,
+			);
+		}
+		expect(ports.store.write).toHaveBeenCalledTimes(
+			action === "run" || action === "compare" ? 1 : 0,
+		);
+		expect(
+			ports.log.mock.calls
+				.flat()
+				.some((message) => message.startsWith("differs from abc")),
+		).toBe(action === "compare");
+		expect(ports.postStatus).not.toHaveBeenCalled();
+	},
+);
+
+test.each(["missing", "matching", "different"])(
+	"reused --status handles a %s GitHub status",
+	async (state) => {
+		const ports = fixture(record);
+		const post = resultPost(record);
+		if (state !== "missing")
+			ports.statuses.mockResolvedValue(
+				new Map([
+					[
+						post.context,
+						{
+							...post,
+							description:
+								state === "matching" ? post.description : "passed in 9s",
+						},
+					],
+				]),
+			);
+		await expect(
+			run(ports, record.name, [], { status: true }),
+		).resolves.toEqual(record);
+		expect(ports.execute).not.toHaveBeenCalled();
+		expect(ports.postStatus.mock.calls).toEqual(
+			state === "matching" ? [] : [[post, record.commit]],
+		);
+	},
+);

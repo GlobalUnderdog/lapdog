@@ -77,7 +77,10 @@ export function fetchOriginBranch(
 }
 
 export function resolveCommit(repo: string, ref: string): Promise<string> {
-	return worktreeGit(["rev-parse", `${ref}^{commit}`], repo);
+	return worktreeGit(
+		["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
+		repo,
+	);
 }
 
 export function mergeBase(

@@ -48,3 +48,41 @@ export function failedStatus(
 		description: `failed in ${seconds}s (${reason})`,
 	};
 }
+
+export type LatestStatus = Pick<
+	StatusPost,
+	"state" | "description" | "targetUrl"
+> & {
+	createdAt?: string;
+	creator?: string;
+};
+
+export type FinalStatus =
+	| { status: "passed"; duration?: number }
+	| { status: "failed"; duration?: number; code?: number; timedOut: boolean }
+	| { status: "blocked"; blockedOn: string[] }
+	| { status: "path-skipped" };
+
+export function parseFinalStatus({
+	state,
+	description,
+}: LatestStatus): FinalStatus | undefined {
+	const seconds = / in (\d+)s/.exec(description)?.[1];
+	const duration = seconds === undefined ? undefined : Number(seconds);
+	if (state === "success")
+		return description === "no matching changes"
+			? { status: "path-skipped" }
+			: { status: "passed", duration };
+	if (state !== "failure") return;
+	const blocked = /^not run; depends on (.+)$/.exec(description)?.[1];
+	if (blocked) return { status: "blocked", blockedOn: blocked.split(", ") };
+	if (description.startsWith("failed")) {
+		const exit = /\(exit (\d+)\)$/.exec(description)?.[1];
+		return {
+			status: "failed",
+			duration,
+			code: exit === undefined ? undefined : Number(exit),
+			timedOut: description.endsWith("(timeout)"),
+		};
+	}
+}

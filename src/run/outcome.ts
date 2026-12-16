@@ -1,4 +1,5 @@
 import { failedStatus, passedStatus } from "../core/status.js";
+import { elapsedSince } from "../lib/elapsed.js";
 import { type RunRecord, runRecord } from "./store.js";
 
 export function defaultName(argv: string[]) {
@@ -20,17 +21,22 @@ export function outcome(code: number | null) {
 	return code === 0 ? "passed" : "failed";
 }
 
-export function summary(record: RunRecord, id: string) {
-	return `${record.name}  ${record.outcome}  ${Math.round(record.durationMs / 1000)}s\nrecorded ${id} for ${record.commit.slice(0, 7)} (${record.cleanTree ? "clean tree" : "uncommitted changes"})`;
+function resultLine(record: RunRecord) {
+	return `${record.name}  ${record.outcome}  ${Math.round(record.durationMs / 1000)}s`;
 }
 
-export type Request = Pick<
-	RunRecord,
-	"command" | "commit" | "name" | "rerunOf"
->;
+export function summary(record: RunRecord, id: string) {
+	return `${resultLine(record)}\nrecorded ${id} for ${record.commit.slice(0, 7)}`;
+}
+
+export function reusedSummary(record: RunRecord, id: string, now: Date) {
+	const age = elapsedSince(record.startedAt, now);
+	return `${resultLine(record)}  reused ${id}${age ? `, ${age}` : ""} at ${record.commit.slice(0, 7)}`;
+}
+
+export type Request = Pick<RunRecord, "command" | "commit" | "name">;
 export function completedRecord(
 	request: Request,
-	cleanTree: boolean,
 	start: Date,
 	end: Date,
 	exitCode: number | null,
@@ -38,7 +44,6 @@ export function completedRecord(
 	return runRecord.parse({
 		...request,
 		version: 1,
-		cleanTree,
 		startedAt: start.toISOString(),
 		durationMs: end.getTime() - start.getTime(),
 		exitCode,

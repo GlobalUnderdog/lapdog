@@ -117,13 +117,17 @@ Key design choices, one line each:
 - **Your `gh` token, no shared secret.** Statuses post through the Commit Statuses API with the login you already have; no GitHub App private key to distribute.
 - **Logs stay local, with optional cloud upload.** Full output always lives in `.git/lapdog/logs/`. When logged in with `lapdog auth login`, `lapdog checks` uploads the Run and logs unless `--no-upload` is passed. Automatic uploads from private repos require the lapdog GitHub App.
 - **Never force-pushes.** A rejected push is the Author's to resolve; nothing runs, nothing is posted.
-- **Idempotent.** A Check is skipped only when its latest `lapdog/<check>` status on the exact SHA is `success`; a pass that a later run replaced with a failure doesn't count, other tools' statuses are ignored, and `--force` re-runs everything.
+- **Idempotent.** Checks reuse their latest final result on the same commit, including failures. Use `--force` to retry, or `--only <names> --force` to retry a subset. Path filters still apply.
 - **Dependency-aware.** `depends_on` orders Checks; a failed dependency blocks its dependents (`blocked  depends on <names>`), and a Check that must run reruns its dependencies even if they already passed.
 - **One Run at a time.** A `flock` (default `~/.cache/lapdog.lock`; `$LAPDOG_LOCK`/`--lock` move it, `--no-lock` skips) makes concurrent Runs — two worktrees of the same repo, say — wait their turn; it releases on crash or SIGKILL.
 - **Interruptible.** SIGINT/SIGTERM/SIGHUP kills the running Checks, posts `error`/`interrupted` for the unfinished ones, and exits 130; results already posting stand.
 - **Trust, not enforcement.** Any Author with write access can post any status — this is a team-trust tool, which is why `main` stays on cloud CI.
 
 Full behavior — every option, the error table, exit codes — is specified in the [usage contract](docs/context/usage.md); the reasoning behind the architecture is in the [context doc](docs/context/base.md).
+
+## Record a one-off command
+
+Run `lapdog run --name migrate -- pnpm db:migrate --dry-run` to store a local result. Run `lapdog run --name migrate` to reuse it, or `lapdog run --commit <ref> --name migrate --force` to replay it and compare outcomes. HEAD requires a clean tree. Use `--status` to publish the result to GitHub.
 
 ## Share a commit
 

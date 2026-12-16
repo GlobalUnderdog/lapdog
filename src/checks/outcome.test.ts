@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ConfigSchema } from "../lib/check-config.js";
-import type { PostedResult, Result } from "./checks.js";
+import type { PostedResult } from "./checks.js";
 import { outcome, postingOutcome, shutdownPosts } from "./outcome.js";
 import { planRun } from "./plan.js";
 
@@ -46,7 +46,7 @@ test.each([
 	},
 ] satisfies {
 	rule: string;
-	result: Omit<Result, "check" | "duration">;
+	result: Omit<PostedResult, "check" | "duration">;
 	state: string;
 	description: string;
 	exitCode: number;
@@ -54,7 +54,7 @@ test.each([
 	const plan = planRun(checks, {
 		only: ["build"],
 		force: false,
-		passed: new Set(),
+		latest: new Map(),
 		changed: [],
 	});
 	const report = outcome(
@@ -77,14 +77,18 @@ test("an all-already-passed selection has a zero-run message and no posts", () =
 	const plan = planRun(checks, {
 		only: ["lint"],
 		force: false,
-		passed: new Set(["lapdog/lint"]),
+		latest: new Map([
+			["lapdog/lint", { state: "success", description: "passed in 1s" }],
+		]),
 		changed: [],
 	});
 
 	const report = outcome(plan, [], sha);
 
 	expect(report.posts).toEqual([]);
-	expect(report.message).toBe("0 Checks run; all 1 already passed on abcdef1");
+	expect(report.message).toBe(
+		"0 Checks run on abcdef1; 1 passed. --force runs them again",
+	);
 	expect(report.exitCode).toBe(0);
 });
 
@@ -92,7 +96,7 @@ test("an all-path-skipped selection posts success without the zero-run message",
 	const plan = planRun(checks, {
 		only: ["docs"],
 		force: false,
-		passed: new Set(),
+		latest: new Map(),
 		changed: ["src/index.ts"],
 	});
 
@@ -112,7 +116,7 @@ test("an all-path-skipped selection posts success without the zero-run message",
 test("the report uses config order and posts path skips before completed Checks", () => {
 	const plan = planRun(checks, {
 		force: false,
-		passed: new Set(),
+		latest: new Map(),
 		changed: [],
 	});
 	const report = outcome(
@@ -178,7 +182,7 @@ test.each([
 	const plan = planRun(checks, {
 		only: ["lint"],
 		force: false,
-		passed: new Set(),
+		latest: new Map(),
 		changed: [],
 	});
 	const report = outcome(

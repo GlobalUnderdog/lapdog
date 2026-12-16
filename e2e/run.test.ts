@@ -74,7 +74,6 @@ test("streams both channels, preserves argv and collects files", () => {
 	const [id] = readdirSync(runs);
 	expect(record(id)).toMatchObject({
 		command: { cwd: "sub" },
-		cleanTree: true,
 		outcome: "passed",
 		exitCode: 0,
 	});
@@ -129,12 +128,20 @@ test("posts statuses and reruns from a dirty branch without disturbing it", () =
 	);
 	writeFileSync(file, "dirty");
 	expect(cli("run", "--status", "--", "true").status).toBe(2);
-	const replay = cli("rerun", id.slice(0, 6), "--status");
+	const replay = cli(
+		"run",
+		"--commit",
+		sha,
+		"--name",
+		"read",
+		"--force",
+		"--status",
+	);
 	expect(replay.status, replay.stderr).toBe(0);
 	expect(replay.stdout).toBe("first");
 	expect(replay.stderr).toContain(`matches ${id}: passed`);
 	expect(readdirSync(runs).map(record)).toContainEqual(
-		expect.objectContaining({ commit: sha, rerunOf: id, cleanTree: true }),
+		expect.objectContaining({ commit: sha, name: "read" }),
 	);
 	expect(git("branch", "--show-current")).toBe("other");
 	expect(readFileSync(file, "utf8")).toBe("dirty");
@@ -152,43 +159,71 @@ test("posts statuses and reruns from a dirty branch without disturbing it", () =
 	}
 });
 
-test("warns about dirty inputs and compares a failing replay", () => {
-	const { cli, runs, record, file, git, posts } = fixture();
-	writeFileSync(file, "dirty");
-	expect(cli("run", "--", "grep", "dirty", "message").status).toBe(0);
+test("rejects dirty HEAD, reuses a failure, and compares a forced replacement", () => {
+	const { cli, runs, file } = fixture();
+	const missing = cli("run", "--name", "example");
+	expect(missing.status).toBe(2);
+	expect(missing.stderr).toContain('no run "example"');
+	expect(cli("run").stderr).toContain("--name is required");
+	const removed = cli("rerun", "abc");
+	expect(removed.status).toBe(2);
+	expect(removed.stderr).toContain(
+		"rerun was removed; use lapdog run --commit <sha> --name <name> --force",
+	);
+	const initial = cli("run", "--name", "example", "--", "sh", "-c", "exit 17");
+	expect(initial.status, initial.stderr).toBe(17);
 	const [id] = readdirSync(runs);
-	expect(record(id).cleanTree).toBe(false);
-	const replay = cli("rerun", "--status", id);
-	expect(replay.status).toBe(1);
-	expect(replay.stderr).toContain("uncommitted changes");
-	expect(replay.stderr).toContain(`differs from ${id}: was passed, now failed`);
-	expect(readFileSync(posts, "utf8")).toContain("state=failure");
-	expect(git("worktree", "list").split("\n")).toHaveLength(1);
+	const reused = cli("run", "--name", "example");
+	expect(reused.status, reused.stderr).toBe(17);
+	expect(reused.stderr).toContain(`reused ${id}`);
+	expect(readdirSync(runs)).toEqual([id]);
+	const replacement = cli("run", "--name", "example", "--force", "--", "true");
+	expect(replacement.status, replacement.stderr).toBe(0);
+	expect(replacement.stderr).toContain(
+		`differs from ${id}: was failed, now passed`,
+	);
+	expect(cli("run", "--name", "example").status).toBe(0);
+	writeFileSync(file, "dirty");
+	for (const args of [[], ["--commit", "HEAD"]]) {
+		const dirty = cli("run", ...args, "--name", "example");
+		expect(dirty.status).toBe(2);
+		expect(dirty.stderr).toContain("uncommitted changes");
+	}
 });
 
-test("Ctrl-C cancels a rerun, clears pending and removes its worktree", async () => {
-	const { cli, runs, options, posts, git, file } = fixture();
-	writeFileSync(file, "dirty");
-	expect(
-		cli(
+test("Ctrl-C writes no Record and removes the detached worktree", async () => {
+	const { runs, options, posts, git } = fixture();
+	const sha = git("rev-parse", "HEAD");
+	git(
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=t@example.com",
+		"commit",
+		"--allow-empty",
+		"-qm",
+		"second",
+	);
+	const child = spawn(
+		process.execPath,
+		[
+			bin,
 			"run",
+			"--commit",
+			sha,
+			"--status",
 			"--",
 			"sh",
 			"-c",
-			"grep -q dirty message || { echo ready; sleep 30; }",
-		).status,
-	).toBe(0);
-	const [id] = readdirSync(runs);
-	const child = spawn(
-		process.execPath,
-		[bin, "rerun", "--status", id],
+			"echo ready; sleep 30",
+		],
 		options,
 	);
 	const closed = once(child, "close");
 	await once(child.stdout, "data");
 	child.kill("SIGINT");
 	expect((await closed)[0]).toBe(130);
-	expect(readdirSync(runs)).toEqual([id]);
+	expect(existsSync(runs)).toBe(false);
 	expect(readFileSync(posts, "utf8")).toContain("state=error");
 	expect(git("worktree", "list").split("\n")).toHaveLength(1);
 });

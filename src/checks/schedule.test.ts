@@ -173,7 +173,7 @@ test("a path-skipped Check stays skipped after its dependency fails", () => {
 	});
 	const plan = planRun(config.checks, {
 		force: false,
-		passed: new Set(),
+		latest: new Map(),
 		changed: ["src/main.ts"],
 	});
 

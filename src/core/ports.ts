@@ -1,11 +1,14 @@
 import type { Attachment } from "./attachment.js";
-import type { StatusPost } from "./status.js";
+import type { LatestStatus, StatusPost } from "./status.js";
 export interface Ports {
 	now(): Date;
 }
 
 export interface RecordStore {
-	read(prefix: string): { id: string; record: unknown };
+	latest(
+		commit: string,
+		name: string,
+	): { id: string; record: unknown } | undefined;
 	write(record: unknown, files: Attachment[]): string;
 }
 
@@ -17,7 +20,8 @@ export interface RunPorts extends Ports {
 	log(message: string): void;
 	postStatus(post: StatusPost, commit: string): Promise<void>;
 	repo(): Promise<string>;
-	commit(): Promise<string>;
+	commit(ref: string): Promise<string>;
+	statuses(commit: string): Promise<ReadonlyMap<string, LatestStatus>>;
 	status(root: string): Promise<string>;
 	execute(
 		argv: string[],

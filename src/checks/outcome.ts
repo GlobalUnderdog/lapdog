@@ -38,27 +38,48 @@ export function outcome(plan: Plan, results: Result[], sha: string) {
 	const ordered = plan.selected.flatMap(
 		(check) => byName.get(check.name) ?? [],
 	);
-	const ran = ordered.filter(
-		(result) =>
-			result.status !== "already-passed" && result.status !== "path-skipped",
+	const posted = ordered.filter(isPosted);
+	const logs = posted.filter(
+		(result) => result.status === "passed" || result.status === "failed",
 	);
-	const pathSkipped = plan.skipped.filter(
-		(result) => result.status === "path-skipped",
+	const states = ordered.map((result) =>
+		result.status === "reused" ? result.outcome.status : result.status,
 	);
-	const failures = ran.filter(
-		(result) => result.status === "failed" || result.status === "blocked",
+	const failed = states.filter((status) => status === "failed").length;
+	const blocked = states.filter((status) => status === "blocked").length;
+	const failures = failed + blocked;
+	const passed = states.filter((status) => status === "passed").length;
+	const pathSkipped = states.filter(
+		(status) => status === "path-skipped",
 	).length;
+	const counts = (
+		failures > 0
+			? ([
+					[failed, "failed"],
+					[blocked, "blocked"],
+				] as const)
+			: ([
+					[passed, "passed"],
+					[pathSkipped, "path-skipped"],
+				] as const)
+	)
+		.filter(([count]) => count > 0)
+		.map(([count, label]) => `${count} ${label}`)
+		.join(", ");
 
 	return {
 		results: ordered,
-		logs: ran.filter((result) => result.status !== "blocked"),
+		logs,
 		width: Math.max(0, ...plan.selected.map((check) => check.name.length)),
 		selected: plan.selected.length,
 		failures,
-		posts: [...pathSkipped, ...ran].filter(isPosted).map(resultPost),
+		posts: [
+			...posted.filter((result) => result.status === "path-skipped"),
+			...posted.filter((result) => result.status !== "path-skipped"),
+		].map(resultPost),
 		message:
-			ran.length === 0 && pathSkipped.length === 0
-				? `0 Checks run; all ${plan.selected.length} already passed on ${sha.slice(0, 7)}`
+			posted.length === 0
+				? `0 Checks run on ${sha.slice(0, 7)}; ${counts}. --force runs them again`
 				: undefined,
 		exitCode: failures > 0 ? 1 : 0,
 	};

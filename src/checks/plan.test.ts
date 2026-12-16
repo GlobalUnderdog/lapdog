@@ -95,7 +95,12 @@ test.each([
 	const plan = planRun(checks, {
 		only: scenario.only,
 		force: scenario.force ?? false,
-		passed: new Set(scenario.passed?.map((name) => `lapdog/${name}`)),
+		latest: new Map(
+			scenario.passed?.map((name) => [
+				`lapdog/${name}`,
+				{ state: "success", description: "passed in 1s" },
+			]),
+		),
 		changed: scenario.changed,
 	});
 
@@ -103,7 +108,7 @@ test.each([
 	expect(plan.run.map((check) => check.name)).toEqual(scenario.run);
 	expect(
 		plan.skipped
-			.filter((result) => result.status === "already-passed")
+			.filter((result) => result.status === "reused")
 			.map((result) => result.check.name),
 	).toEqual(scenario.alreadyPassed ?? []);
 	expect(
@@ -111,4 +116,68 @@ test.each([
 			.filter((result) => result.status === "path-skipped")
 			.map((result) => result.check.name),
 	).toEqual(scenario.pathSkipped ?? []);
+});
+
+test.each([
+	["failure", "failed in 2s (exit 17)", "failed"],
+	["failure", "failed in 3s (timeout)", "failed"],
+	["success", "no matching changes", "path-skipped"],
+	["failure", "unrecognized", undefined],
+	["pending", "running…", undefined],
+	["error", "interrupted", undefined],
+] as const)("reuses %s %s only when final", (state, description, expected) => {
+	const plan = planRun(checks, {
+		only: ["lint"],
+		force: false,
+		changed: [],
+		latest: new Map([["lapdog/lint", { state, description }]]),
+	});
+	if (expected)
+		expect(plan.skipped[0]).toMatchObject({
+			status: "reused",
+			outcome: { status: expected },
+		});
+	else expect(plan.skipped).toEqual([]);
+	expect(plan.run.map(({ name }) => name)).toEqual(expected ? [] : ["lint"]);
+});
+
+test.each([
+	["failure", "failed in 1s (exit 1)", []],
+	["success", "passed in 1s", ["app", "bundle", "compile"]],
+	["pending", "running…", ["app", "bundle", "compile"]],
+] as const)(
+	"reconsiders a chain of blocked Checks when the root is %s",
+	(state, description, run) => {
+		const plan = planRun(checks, {
+			only: ["app"],
+			force: false,
+			changed: undefined,
+			latest: new Map([
+				[
+					"lapdog/app",
+					{ state: "failure", description: "not run; depends on bundle" },
+				],
+				[
+					"lapdog/bundle",
+					{ state: "failure", description: "not run; depends on compile" },
+				],
+				["lapdog/compile", { state, description }],
+			]),
+		});
+		expect(plan.run.map(({ name }) => name)).toEqual(run);
+		expect(plan.skipped).toHaveLength(3 - run.length);
+	},
+);
+
+test("force keeps an existing path-skipped result when the filter still excludes it", () => {
+	const plan = planRun(checks, {
+		only: ["docs"],
+		force: true,
+		changed: [],
+		latest: new Map([
+			["lapdog/docs", { state: "success", description: "no matching changes" }],
+		]),
+	});
+	expect(plan.run).toEqual([]);
+	expect(plan.skipped[0]?.status).toBe("reused");
 });

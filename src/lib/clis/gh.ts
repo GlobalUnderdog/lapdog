@@ -14,14 +14,17 @@ export async function checkCommit(repo: string, sha: string): Promise<void> {
 	await command(["gh", "api", `repos/${repo}/commits/${sha}`]);
 }
 
+export const STATUS_PAGE_SIZE = 100;
+
 export async function getCommitStatuses(
 	repo: string,
 	sha: string,
+	page: number,
 ): Promise<unknown> {
 	const { stdout } = await command([
 		"gh",
 		"api",
-		`repos/${repo}/commits/${sha}/status?per_page=100`,
+		`repos/${repo}/commits/${sha}/status?per_page=${STATUS_PAGE_SIZE}${page > 1 ? `&page=${page}` : ""}`,
 	]);
 	return JSON.parse(stdout);
 }

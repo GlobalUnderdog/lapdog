@@ -29,6 +29,26 @@ export function localStore(dir: string) {
 			);
 			return { id, record };
 		},
+		latest(commit: string, name: string) {
+			let latest:
+				| { id: string; record: unknown; startedAt: string }
+				| undefined;
+			for (const id of existsSync(dir) ? readdirSync(dir).sort() : []) {
+				if (!/^[a-f0-9]+$/.test(id)) continue;
+				const path = join(dir, id, "record.json");
+				if (!existsSync(path)) continue;
+				const record = JSON.parse(readFileSync(path, "utf8"));
+				if (
+					record?.commit === commit &&
+					record.name === name &&
+					typeof record.startedAt === "string" &&
+					(!latest ||
+						Date.parse(record.startedAt) >= Date.parse(latest.startedAt))
+				)
+					latest = { id, record, startedAt: record.startedAt };
+			}
+			return latest && { id: latest.id, record: latest.record };
+		},
 		write(record: unknown, files: Attachment[]) {
 			mkdirSync(dir, { recursive: true });
 			const id = randomBytes(5).toString("hex");

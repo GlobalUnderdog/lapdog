@@ -30,3 +30,25 @@ test("a failed write publishes nothing and cleans staging files", () => {
 	expect(() => localStore(dir).write(record, [file, file])).toThrow();
 	expect(readdirSync(dir)).toEqual([]);
 });
+
+test("finds the newest Record by commit and name regardless of write order", () => {
+	const store = localStore(folder());
+	const matching = {
+		commit: "first",
+		name: "lint",
+		startedAt: "2026-12-16T12:00:00.000Z",
+		cleanTree: true,
+	};
+	const id = store.write(matching, []);
+	store.write({ ...matching, startedAt: "2026-12-16T10:00:00Z" }, []);
+	store.write(
+		{ ...matching, commit: "second", startedAt: "2026-12-16T13:00:00Z" },
+		[],
+	);
+	store.write(
+		{ ...matching, name: "test", startedAt: "2026-12-16T13:00:00Z" },
+		[],
+	);
+	expect(store.latest("first", "lint")).toEqual({ id, record: matching });
+	expect(store.latest("third", "lint")).toBeUndefined();
+});

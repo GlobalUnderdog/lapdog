@@ -24,28 +24,28 @@ The Runner needs `git` and `gh` on PATH. Checks run in the Author's normal shell
 
 ## `lapdog run`
 
-Record a one-off command at the current commit, then repeat it later by record ID or unique prefix.
+Record a one-off command, look up its result by commit and name, or repeat it with `--force`.
 
 ```console
-$ lapdog run --name migrate-dry-run --timeout 60 -- pnpm db:migrate --dry-run
-migrate-dry-run  passed  12s
-recorded 4ab31c2fee for 3f9c2ab (clean tree)
-$ lapdog rerun 4ab31c2
-rerunning migrate-dry-run at 3f9c2ab in /tmp/lapdog-rerun-x1Yz
-migrate-dry-run  passed  11s
-recorded 9c1e2f01ad for 3f9c2ab (clean tree)
-matches 4ab31c2fee: passed
+$ lapdog run --name migrate -- pnpm db:migrate --dry-run
+migrate  passed  12s
+recorded 4ab31c2 for 3f9c2ab
+$ lapdog run --name migrate
+migrate  passed  12s  reused 4ab31c2, 2h ago at 3f9c2ab
+$ lapdog run --commit 3f9c2ab --name migrate --force
+running migrate at 3f9c2ab in /tmp/lapdog-run-x1Yz
+migrate  passed  11s
+recorded 9c1e2f0 for 3f9c2ab
+matches 4ab31c2: passed
 ```
 
-Pass the program and its arguments after `--`. The default name comes from the arguments before the first flag, such as `pnpm-db-migrate`. A custom name must start with a letter or digit and can include ASCII letters, digits, dots, underscores and hyphens.
+`lapdog run [--commit <ref>] [--name <name>] [--force] [--status] [--timeout <s>] [-- <argv...>]`
 
-Both commands stream stdout and stderr and save them together in `attachments/output.log`. The command receives the checkout root in `LAPDOG_ROOT` and an empty temporary directory in `LAPDOG_ATTACH_DIR`. Write additional files directly into that directory. Lapdog skips oversized files with a warning. The limits are 10 MiB per log and 50 MiB total per record. All worktrees share `$(git rev-parse --git-common-dir)/lapdog/runs/<id>/`. Keep secrets out of arguments, output and attachments.
+Running at HEAD requires a clean tree. A different commit runs in a temporary detached worktree with only committed files, so you may need to install dependencies. Without arguments, supply `--name` to look up the latest Record or replay its command with `--force`. With arguments, the name defaults to the command name and its arguments up to the first flag. Changing the arguments or repository-relative working directory runs a new command. `--force` compares the new outcome with the previous Record when one exists. Set environment variables and timeouts again when replaying.
 
-A dirty run records `uncommitted changes`. A rerun uses the recorded arguments and working directory in a temporary checkout of the original commit. It leaves your current branch and edits alone. Only committed files are checked out, so dependencies may need installing. Environment variables and timeout settings are not replayed.
+Records live in `.git/lapdog/runs/<id>/` and include the command, commit, outcome, duration, and output log. Write extra files to `$LAPDOG_ATTACH_DIR` to collect them as Attachments. `--status` posts `lapdog/run/<name>` to GitHub. For a reused Record, it posts the final result only if the latest GitHub status differs.
 
-Neither command pushes or takes a lock. Add `--status` to either command to post `lapdog/run/<name>` through an authenticated GitHub CLI. The checkout running the command must be clean and GitHub must already have the commit. The status starts as pending and ends in success or failure. Without this flag, no GitHub access is needed.
-
-The exit code follows the command. A timeout kills the process group and exits 124. Lapdog errors exit 2. Ctrl-C during execution exits 130, writes no record and changes a pending status to error.
+The exit code follows the command. A timeout exits 124, and lapdog errors exit 2. Ctrl-C during execution exits 130, writes no Record, and changes a pending status to `error`.
 
 ## Configure Checks
 
@@ -198,34 +198,25 @@ posted 4 Commit Statuses to 8d41e07; all 4 Checks passed
 
 ## Re-run on the same commit
 
-Running twice is safe. There is nothing new to push, and Checks that already passed on this SHA are skipped. A Check counts as already passed only when the latest `lapdog/<check>` status on that commit is `success`: a Check that passed and later failed (for example under `--force`) runs again. Statuses posted by other tools never affect skipping.
+Lapdog reuses the latest passing, failed, timed-out, or path-skipped result for each `lapdog/<check>` context on this commit. A blocked result is reusable while all named dependencies are still failed or blocked and none is scheduled to run. Pending and interrupted Checks run again.
 
 ```console
 $ lapdog checks
-feature/login already up to date on origin (3f9c2ab)
-lint       skipped  already passed
-typecheck  skipped  already passed
-unit       failed   7s  exit 1
-build      skipped  already passed
-...
-posted 1 Commit Status to 3f9c2ab; 1 of 4 Checks failed
+lint   passed  4s  reused, 2h ago by sam
+unit   failed  7s  exit 1, reused, 2h ago by sam
+build  blocked  depends on unit, reused
+0 Checks run on a41e0d7; 1 failed, 1 blocked. --force runs them again
 ```
 
-If every Check already passed, nothing runs and the Runner exits 0:
+A reused failure still exits 1. Lapdog previews its local log when available and otherwise prints the URL from its Commit Status. If every result is reused, lapdog leaves Commit Statuses and the PR comment alone.
 
-```console
-$ lapdog checks
-feature/login already up to date on origin (8d41e07)
-0 Checks run; all 4 already passed on 8d41e07
-```
-
-`--force` reruns every Check anyway, for example to rule out a flaky pass, but does not bypass `run_if_changed` path filtering.
+Use `--force` to rerun selected Checks. Path filters still apply.
 
 ---
 
 ## Run a subset of Checks
 
-`--only` takes a comma-separated list of Check names and runs only those Checks plus every Check they depend on, transitively. Preflight and the push are unchanged. A Check that is not selected is neither run nor posted: its Commit Status from an earlier Run, if any, stands. Already-passed skipping still applies to the named Checks, and `--force` combines with `--only` (`lapdog checks --only unit --force`). One exception: when a selected Check must run, its dependencies rerun even if they already passed on this SHA — their build output may not exist in this working tree.
+`--only` takes a comma-separated list of Check names and runs only those Checks plus every Check they depend on, transitively. Preflight and the push are unchanged. A Check that is not selected is neither run nor posted: its Commit Status from an earlier Run, if any, stands. Result reuse applies to the selected Checks, and `--force` combines with `--only` (`lapdog checks --only unit --force`). One exception: when a selected Check must run, its dependencies rerun even if they already passed on this SHA — their build output may not exist in this working tree.
 
 ```console
 $ lapdog checks --only unit
@@ -240,7 +231,7 @@ The totals line and the posted-statuses line count only the selected Checks, not
 ```console
 $ lapdog checks --only lint,unit
 pushed feature/login to origin (3f9c2ab)
-lint  skipped  already passed
+lint  passed   2s  reused
 unit  failed   7s  exit 1
 ...
 posted 1 Commit Status to 3f9c2ab; 1 of 2 Checks failed
@@ -251,7 +242,7 @@ If every named Check already passed on this commit, nothing runs and the Runner 
 ```console
 $ lapdog checks --only lint,unit
 feature/login already up to date on origin (3f9c2ab)
-0 Checks run; all 2 already passed on 3f9c2ab
+0 Checks run on 3f9c2ab; 2 passed. --force runs them again
 ```
 
 ---
@@ -299,7 +290,7 @@ No PR is needed. Commit Statuses attach to the commit and appear once a PR is op
 
 | Code  | Meaning                                                                              |
 | ----- | ------------------------------------------------------------------------------------ |
-| `0`   | Every Check passed, or was skipped as already passed.                                |
+| `0`   | Every Check passed or was path-skipped.                                              |
 | `1`   | A Check failed or was blocked, or the Run could not start. The output says which.    |
 | `2`   | Unknown option or extra argument. Nothing ran.                                       |
 | `130` | Interrupted (SIGINT/SIGTERM/SIGHUP); unfinished Checks posted `error`/`interrupted`. |
@@ -322,8 +313,8 @@ use ! patterns for exclusions. Prints one line
 per Check in lapdog.yml list order; logs go to .git/lapdog/logs/<sha>/.
 
 Options:
-  --force          run every Check, even ones that already passed on this
-                   commit (default: skip them; path filters still apply)
+  --force          run every Check, even ones with results on this
+                   commit (default: reuse them; path filters still apply)
   --only <names>   run only the named Checks plus what they depend on,
                    comma-separated; the rest keep their Commit Statuses
                    from earlier Runs
@@ -347,7 +338,7 @@ Examples:
   lapdog checks --no-lock    don't wait for another Run to finish
 
 Exit codes:
-  0    every Check passed or had already passed
+  0    every Check passed or was path-skipped
   1    a Check failed or was blocked, or the Run could not start
   2    unknown option or argument
   130  interrupted (Ctrl-C, SIGTERM, or SIGHUP): running Checks are killed and the

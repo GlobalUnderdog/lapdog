@@ -74,3 +74,12 @@ export async function push(branch: string, noPush: boolean, sha: string) {
 		);
 	}
 }
+
+export function dirtyTreeMessage(
+	dirty: string,
+	command: "checks" | "run",
+): string {
+	const lines = dirty.split("\n");
+	const files = lines.map((line) => line.slice(3)).join(", ");
+	return `${lines.length} uncommitted changes (${files}); run git commit or git stash, then lapdog ${command}`;
+}

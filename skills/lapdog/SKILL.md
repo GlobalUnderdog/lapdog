@@ -51,8 +51,10 @@ An invalid file exits 1 with one line per problem, each naming the fix.
 - **Commit first.** The Run needs a Clean Tree: any uncommitted or untracked file stops it before anything runs.
 - **It pushes.** It pushes the current branch (never with force) and refuses to run on the default branch. Start on a feature branch: `git switch -c <branch>`.
 - **It posts with your `gh` login.** Run `gh auth login` once on the machine.
-- **Same commit, same results.** Checks that already passed on this SHA are skipped. Commit a fix to rerun; `--force` reruns a passed Check only to rule out a flaky pass.
-- **A killed Run leaves `running…`.** SIGKILL (tool aborts send it), a crash, or power loss cannot post `interrupted`, so the Check stays pending on GitHub. Run `lapdog checks` again: a pending Check is not a passed one, so it reruns. Never post Commit Statuses by hand.
+- **Same commit, same results.** Final results on this SHA are reused, including failures. A reused failure still exits 1. Commit a fix or use `lapdog checks --only <name> --force` to retry a Check and its dependencies.
+- **A killed Run leaves `running…`.** SIGKILL (tool aborts send it), a crash, or power loss cannot post `interrupted`, so the Check stays pending on GitHub. Run `lapdog checks` again: pending Checks rerun. Never post Commit Statuses by hand.
 - **It waits its turn.** Runs serialize on a lock file — `~/.cache/lapdog.lock` by default; `$LAPDOG_LOCK` or `--lock` moves it, `--no-lock` skips the wait. Two worktrees running `lapdog checks` at once run one after the other; Ctrl-C while waiting exits 130 without touching the other Run.
 
 Run `lapdog checks --help` for options, examples, and exit codes. The full behavior is in the [usage contract](https://github.com/GlobalUnderdog/lapdog/blob/main/docs/context/usage.md).
+
+For one-off commands, use `lapdog run --name <name> -- <argv...>` on a clean tree. Look up a result with `lapdog run --name <name>`, or replay it with `lapdog run --commit <ref> --name <name> --force`.

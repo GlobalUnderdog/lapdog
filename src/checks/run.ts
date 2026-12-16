@@ -17,7 +17,13 @@ import {
 	killInFlightCommands,
 	waitForInFlightCommands,
 } from "../lib/clis/process.js";
-import { changedFiles, push, repoSlug, resolveGitDir } from "../lib/git.js";
+import {
+	changedFiles,
+	dirtyTreeMessage,
+	push,
+	repoSlug,
+	resolveGitDir,
+} from "../lib/git.js";
 import { postStatus, statuses } from "../lib/github.js";
 import { lockAndReExec } from "../lib/lock.js";
 import { postPrComment } from "../lib/pr-comment.js";
@@ -40,15 +46,7 @@ import { type Event, resolveJobs, start, step } from "./schedule.js";
 
 async function preflight(options: Options) {
 	const dirty = await git.workingTreeStatus();
-	if (dirty) {
-		const files = dirty
-			.split("\n")
-			.map((line) => line.slice(3))
-			.join(", ");
-		throw new Error(
-			`error: ${dirty.split("\n").length} uncommitted changes (${files}); run git commit or git stash, then lapdog checks`,
-		);
-	}
+	if (dirty) throw new Error(`error: ${dirtyTreeMessage(dirty, "checks")}`);
 	const branch = await git.currentBranch();
 	let defaultBranch = "main";
 	try {
@@ -333,11 +331,7 @@ export async function runChecks(options: Options, ports: Ports) {
 		const plan = planRun(info.checks, {
 			only: options.only,
 			force: options.force,
-			passed: new Set(
-				[...latestStatuses].flatMap(([context, status]) =>
-					status.state === "success" ? [context] : [],
-				),
-			),
+			latest: latestStatuses,
 			changed,
 		});
 		state.toRun = plan.run;
@@ -350,7 +344,6 @@ export async function runChecks(options: Options, ports: Ports) {
 		}
 		const gitDir = await resolveGitDir();
 		const logDir = join(gitDir, "lapdog", "logs", info.sha.slice(0, 7));
-		await mkdir(logDir, { recursive: true });
 		if (state.stop.signal.aborted) return;
 		const { results: ran, announceFailures } = await runScheduled(
 			plan.run,
@@ -362,6 +355,7 @@ export async function runChecks(options: Options, ports: Ports) {
 		if (state.stop.signal.aborted) return; // the signal handler posts and exits 130
 		state.phase = "posting";
 		const result = outcome(plan, ran, info.sha);
+		if (result.logs.length > 0) await mkdir(logDir, { recursive: true });
 		for (const log of result.logs) {
 			await writeFile(join(logDir, `${log.check.name}.log`), log.log ?? "");
 			const post = result.posts.find(
@@ -374,9 +368,9 @@ export async function runChecks(options: Options, ports: Ports) {
 				);
 		}
 		let exitCode = result.exitCode;
+		printCheckResults(result.results, result.width, ports.now());
+		await printFailurePreviews(result.results, logDir, info.sha);
 		if (result.message === undefined) {
-			printCheckResults(result.results, result.width);
-			printFailurePreviews(result.logs, info.sha);
 			const run = state;
 			const posts = await Promise.all(
 				result.posts.map((post) => postFinal(run, post)),

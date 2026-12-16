@@ -12,10 +12,11 @@ The [Check states](check-states.md) page lists every state a Check passes throug
 The Runner applies these rules in order and keeps Checks in `lapdog.yml` list order.
 
 1. Select all Checks by default. With `--only`, select the named Checks and their transitive dependencies.
-2. Skip a Check that already has a successful `lapdog/<check>` Commit Status on this SHA. `--force` bypasses this rule.
+2. Reuse the latest final `lapdog/<check>` result on this SHA unless `--force` is set. A blocked result is eligible only if all the dependencies it names still have failed or blocked results. Pending and interrupted statuses are eligible for execution.
 3. For each remaining Check with `run_if_changed`, skip it if the diff contains no matching path. For each path, the last matching glob wins. A leading `!` excludes the path. When the diff is unavailable, the Check remains eligible.
 4. Restore every transitive dependency of a Check that will run. Dependencies override both skip rules because the current worktree may need their output.
-5. Send only the remaining Checks to the scheduler. A path-skipped Check stays skipped even if a dependency subsequently fails.
+5. Reconsider blocked results when a named dependency is scheduled. Add eligible Checks and their dependencies until the run set stops growing.
+6. Send only the remaining Checks to the scheduler. A path-skipped Check stays skipped even if a dependency subsequently fails.
 
 ## Scheduling
 
@@ -26,10 +27,10 @@ The Runner applies these rules in order and keeps Checks in `lapdog.yml` list or
 
 ## Results and Commit Statuses
 
-1. Print results in config order and count the selected Checks in the totals. When every selected Check already passed, print the zero-run message and leave the existing statuses in place.
+1. Print results in config order and count the selected Checks in the totals. If every result is reused, print the zero-run summary and leave the existing statuses and PR comment in place.
 2. Post each completed Check’s result while other Checks are still running. A pass posts success. A command failure, timeout, or blocked Check posts failure with its reason. Post blocked results and path skips after scheduling ends. Wait for all final posts before exiting.
 3. If any final post succeeds, print how many statuses were posted. The Check totals reflect the Run's results even when only some of the posts succeeded.
-4. Exit 1 if a Check failed or was blocked, or if any pending or final status post failed. Otherwise exit 0.
+4. Exit 1 if a Check failed or was blocked, including reused results, or if any pending or final status post failed. Otherwise exit 0.
 
 ## Interruptions
 

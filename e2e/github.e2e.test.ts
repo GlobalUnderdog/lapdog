@@ -334,7 +334,7 @@ describe.skipIf(process.env.LAPDOG_GITHUB_E2E !== "1")(
 			expect(result.stderr).toContain(
 				`${branch} already up to date on origin (${short})`,
 			);
-			expect(result.stdout).toMatch(/^pass +skipped +already passed$/m);
+			expect(result.stdout).toMatch(/^pass +passed.*reused/m);
 			expect(result.stdout).toContain(
 				`posted 2 Commit Statuses to ${short}; 2 of 3 Checks failed`,
 			);

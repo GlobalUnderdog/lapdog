@@ -3,14 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import type { Ports } from "../core/ports.js";
+import type { FinalStatus, LatestStatus } from "../core/status.js";
 import type { Check } from "../lib/check-config.js";
 import { extractTree } from "../lib/clis/git.js";
 import { startCheck } from "../lib/clis/process.js";
 
-export type Result = {
+export type PostedResult = {
 	check: Check;
 	// Named as in docs/context/check-states.md.
-	status: "passed" | "failed" | "blocked" | "already-passed" | "path-skipped";
+	status: "passed" | "failed" | "blocked" | "path-skipped";
 	duration: number;
 	code?: number;
 	timedOut?: boolean;
@@ -20,14 +21,17 @@ export type Result = {
 	blockedOn?: string[];
 };
 
-// An already-passed Check keeps its earlier Commit Status, so every other
-// Result gets a post.
-export type PostedResult = Result & {
-	status: Exclude<Result["status"], "already-passed">;
-};
+export type Result =
+	| PostedResult
+	| {
+			check: Check;
+			status: "reused";
+			outcome: FinalStatus;
+			stored: LatestStatus;
+	  };
 
 export function isPosted(result: Result): result is PostedResult {
-	return result.status !== "already-passed";
+	return result.status !== "reused";
 }
 
 // Checks currently running, so a SIGINT/SIGTERM handler can stop them
