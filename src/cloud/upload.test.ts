@@ -2,7 +2,8 @@ vi.mock("../lib/clis/gh.js", () => ({ isPublic: async () => true }));
 
 import { describe, expect, test, vi } from "vitest";
 import type { FetchLike } from "../lib/auth-client.js";
-import { prepareLogForUpload, uploadChecks } from "./upload.js";
+import { uploadChecks } from "./upload.js";
+import { prepareLogForUpload } from "./upload-transport.js";
 
 const SHA = "a".repeat(40);
 const SHA7 = SHA.slice(0, 7);

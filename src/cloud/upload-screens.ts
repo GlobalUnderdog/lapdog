@@ -1,15 +1,16 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { ORPCError } from "@orpc/client";
-import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
-import { isPublic } from "../lib/clis/gh.js";
-import { createCloudClient } from "./client.js";
 import {
 	type CreateScreensInput,
 	MAX_IMAGE_BYTES,
 	VariantSchema,
 } from "./contract.js";
-import { putBlob, type UploadDeps } from "./upload.js";
+import {
+	putBlob,
+	reportUploadError,
+	resolveUploadContext,
+	type UploadDeps,
+} from "./upload-transport.js";
 
 type Story = CreateScreensInput["stories"][number];
 export type Params = Omit<CreateScreensInput, "stories"> & {
@@ -60,17 +61,10 @@ export async function uploadScreens(
 	const warn = deps.stderr ?? console.error;
 	let uploaded: { id: string; url: string } | undefined;
 	try {
-		const apiUrl = deps.apiUrl ?? resolveApiUrl();
-		const auth = await (deps.resolveToken ?? resolveToken)(apiUrl);
-		if (!auth) return;
-		const fetchImpl = deps.fetchImpl ?? fetch;
-		const { screens } = createCloudClient({
-			apiUrl,
-			token: auth.token,
-			requireApp: !(deps.strict || (await isPublic(record.repo))),
-			fetchImpl,
-			timeoutMs: deps.apiTimeoutMs,
-		});
+		const ctx = await resolveUploadContext(record.repo, deps);
+		if (!ctx) return;
+		const { client, fetchImpl, stdout, putTimeoutMs } = ctx;
+		const { screens } = client;
 		const { files, stories } = await prepareStories(outDir, results, warn);
 		const created = await screens.create({ ...record, stories });
 		uploaded = { id: created.id, url: created.url };
@@ -88,7 +82,7 @@ export async function uploadScreens(
 							uploadUrl,
 							bytes,
 							fetchImpl,
-							deps.putTimeoutMs ?? 60000,
+							putTimeoutMs,
 							"image/png",
 						))
 					)
@@ -105,22 +99,18 @@ export async function uploadScreens(
 			if (!failed.has(key)) warn(`warning: missing screenshot ${key}`);
 		}
 		const count = created.uploads.length - missing.length;
-		(deps.stdout ?? console.log)(
+		stdout(
 			count
 				? `uploaded ${count} screenshots: ${uploaded.url}`
 				: `uploaded screens report: ${uploaded.url}`,
 		);
 	} catch (error) {
-		if (deps.strict) throw error;
-		if (error instanceof ORPCError && error.status === 412) return;
-		if (error instanceof ORPCError && error.status === 401)
-			warn(
-				"warning: lapdog login expired; run lapdog auth login to upload screenshots",
-			);
-		else
-			warn(
-				`warning: could not ${uploaded ? "finalize" : "upload"} screenshots (${error instanceof Error ? error.message : String(error)})`,
-			);
+		reportUploadError(error, {
+			action: `could not ${uploaded ? "finalize" : "upload"} screenshots`,
+			itemLabel: "screenshots",
+			strict: deps.strict,
+			stderr: warn,
+		});
 	}
 	return uploaded;
 }
