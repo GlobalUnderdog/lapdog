@@ -16,7 +16,6 @@ export interface UploadPostInput {
 export interface UploadLogInput {
 	check: { name: string };
 	log?: string;
-	localPath?: string;
 }
 
 export interface UploadChecksParams {
@@ -32,14 +31,15 @@ export interface UploadChecksParams {
 function buildUploadChecks(
 	posts: UploadPostInput[],
 	logs: UploadLogInput[],
+	sha7: string,
 	maxLogBytes: number,
 ): {
 	checks: CreateChecksInput["checks"];
 	preparedLogs: Map<string, Uint8Array>;
 } {
-	const logsByName = new Map<string, UploadLogInput>();
+	const logsByName = new Map<string, string>();
 	for (const entry of logs) {
-		logsByName.set(entry.check.name, entry);
+		logsByName.set(entry.check.name, entry.log ?? "");
 	}
 
 	const preparedLogs = new Map<string, Uint8Array>();
@@ -57,12 +57,8 @@ function buildUploadChecks(
 				description: post.description,
 			});
 		} else {
-			const localPath = rawLog.localPath ?? "the Local Store";
-			const bytes = prepareLogForUpload(
-				rawLog.log ?? "",
-				localPath,
-				maxLogBytes,
-			);
+			const localPath = `.git/lapdog/logs/${sha7}/${name}.log`;
+			const bytes = prepareLogForUpload(rawLog, localPath, maxLogBytes);
 			preparedLogs.set(name, bytes);
 			checks.push({
 				name,
@@ -98,15 +94,13 @@ export async function uploadChecks(
 		maxLogBytes,
 		strict,
 	} = ctx;
-	const paths = params.logs.flatMap((entry) =>
-		entry.localPath ? [entry.localPath] : [],
-	);
-	const localLocation =
-		paths.length > 0 ? `local logs: ${paths.join(", ")}` : undefined;
+	const sha7 = params.sha.slice(0, 7);
+	const localLocation = `they are in .git/lapdog/logs/${sha7}/`;
 
 	const { checks, preparedLogs } = buildUploadChecks(
 		params.posts,
 		params.logs,
+		sha7,
 		maxLogBytes,
 	);
 	if (checks.length === 0) {
@@ -160,7 +154,7 @@ export async function uploadChecks(
 
 	if (finalized.missing.length > 0) {
 		stderr(
-			`warning: could not upload logs for ${finalized.missing.join(", ")}${localLocation ? `; ${localLocation}` : ""}`,
+			`warning: could not upload logs for ${finalized.missing.join(", ")}; they are in .git/lapdog/logs/${sha7}/`,
 		);
 	}
 

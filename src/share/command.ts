@@ -259,31 +259,28 @@ export async function publish({
 				}),
 			);
 		if (checks.length > 0) {
-			const localPaths = new Map<string, string>();
-			const logs = await Promise.all(
-				checks.map(async ({ name }) => {
-					const { path, log } = await localStore.checkLog(commit, name);
-					if (path) localPaths.set(name, path);
-					return { name, log };
-				}),
-			);
 			const res = await cloudStore.writeChecks({
-				localPaths,
 				repo,
 				branch,
 				sha: commit,
 				posts: checks.map((c) => c.post),
-				logs,
+				logs: await Promise.all(
+					checks.map(async (c) => ({
+						name: c.name,
+						log: await localStore.readCheckLog(commit, c.name),
+					})),
+				),
 			});
 			uploadedRunId = res.id;
 		}
 		for (const r of runs) {
-			const { path, log } = await localStore.runLog(commit, r.id);
+			const log = r.hasLog
+				? await localStore.readRunLog(commit, r.id)
+				: undefined;
 			await cloudStore.writeRun({
 				repo,
 				branch,
 				localId: r.id,
-				localPath: path,
 				record: r.record,
 				files:
 					log === undefined

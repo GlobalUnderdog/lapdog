@@ -240,9 +240,7 @@ export class CloudStore implements Store {
 		return screens;
 	}
 
-	async writeRun(
-		input: WriteRunInput & { localPath?: string },
-	): Promise<WriteRunResult> {
+	async writeRun(input: WriteRunInput): Promise<WriteRunResult> {
 		const localId = input.localId ?? "";
 		if (input.noUpload) {
 			return { id: localId };
@@ -250,7 +248,6 @@ export class CloudStore implements Store {
 
 		let repo = input.repo;
 		let branch = input.branch;
-		const { localPath } = input;
 		let effectiveDeps = this.deps;
 
 		if (!(repo && branch)) {
@@ -264,7 +261,7 @@ export class CloudStore implements Store {
 			if (!context) {
 				const stderr = this.deps.stderr ?? console.error;
 				stderr(
-					`warning: could not upload log (expected a GitHub origin)${localPath ? `; it is in ${localPath}` : ""}`,
+					`warning: could not upload log (expected a GitHub origin); it is in .git/lapdog/runs/${localId}/`,
 				);
 				return { id: localId };
 			}
@@ -287,7 +284,6 @@ export class CloudStore implements Store {
 				localId,
 				record: input.record,
 				log: outputLog,
-				localPath,
 				noUpload: input.noUpload,
 			},
 			effectiveDeps,
@@ -299,9 +295,7 @@ export class CloudStore implements Store {
 		};
 	}
 
-	async writeChecks(
-		input: WriteChecksInput & { localPaths?: ReadonlyMap<string, string> },
-	): Promise<WriteChecksResult> {
+	async writeChecks(input: WriteChecksInput): Promise<WriteChecksResult> {
 		if (input.noUpload || input.posts.length === 0) {
 			return {};
 		}
@@ -322,7 +316,6 @@ export class CloudStore implements Store {
 				logs: input.logs.map((entry) => ({
 					check: { name: entry.name },
 					log: entry.log,
-					localPath: input.localPaths?.get(entry.name),
 				})),
 				notRun: input.notRun,
 				noUpload: input.noUpload,

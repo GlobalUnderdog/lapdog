@@ -196,7 +196,7 @@ describe("CloudStore", () => {
 		});
 		expect(result).toEqual({ id: "abc123" });
 		expect(stderr).toHaveBeenCalledWith(
-			"warning: could not upload log (expected a GitHub origin)",
+			"warning: could not upload log (expected a GitHub origin); it is in .git/lapdog/runs/abc123/",
 		);
 	});
 

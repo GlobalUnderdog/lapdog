@@ -59,7 +59,7 @@ describe("auth store", () => {
 			source: "store",
 		});
 		expect(
-			await resolveToken("https://lapdog.globalunderdog.com", {}, filePath),
+			await resolveToken("https://app.lapdog.globalunderdog.com", {}, filePath),
 		).toBeNull();
 		expect(
 			await resolveToken(

@@ -61,8 +61,6 @@ vi.mock("../lib/git.js", () => ({
 vi.mock("../lib/local-store.js", () => ({
 	createLocalStore: vi.fn().mockResolvedValue({
 		readCommit: readCommitMock,
-		checkLog: async () => ({ log: await readCheckLogMock() }),
-		runLog: async () => ({ log: await readRunLogMock() }),
 		readCheckLog: readCheckLogMock,
 		readRunLog: readRunLogMock,
 	}),

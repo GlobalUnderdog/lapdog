@@ -4,7 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { z } from "zod";
 
-export const DEFAULT_API_URL = "https://lapdog.globalunderdog.com";
+export const DEFAULT_API_URL = "https://app.lapdog.globalunderdog.com";
 
 const credentialSchema = z.object({
 	accessToken: z.string().min(1),

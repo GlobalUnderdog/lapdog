@@ -17,20 +17,16 @@ import type {
 import { resolveApiUrl, resolveToken } from "./auth-store.js";
 import * as git from "./clis/git.js";
 import { repoSlug } from "./git.js";
-import { createLocalStore, type LocalStore } from "./local-store.js";
-
-type ChecksWritten = WriteChecksResult & {
-	localPaths?: ReadonlyMap<string, string>;
-};
+import { createLocalStore } from "./local-store.js";
 
 export interface CLIStoreOptions {
-	local: Store & Partial<Pick<LocalStore, "checkLogPath">>;
+	local: Store;
 	cloud: Store;
 	isLoggedIn: () => Promise<boolean>;
 }
 
 export class CLIStore implements Store {
-	private readonly local: CLIStoreOptions["local"];
+	private readonly local: Store;
 	private readonly cloud: Store;
 	private readonly isLoggedIn: () => Promise<boolean>;
 
@@ -68,10 +64,6 @@ export class CLIStore implements Store {
 		return await (await this.readStore()).listChecks(commit);
 	}
 
-	async checkLogPath(commit: string, name: string) {
-		if (await this.isLoggedIn()) return undefined;
-		return await this.local.checkLogPath?.(commit, name);
-	}
 	async readCheckLog(
 		commit: string,
 		name: string,
@@ -88,19 +80,16 @@ export class CLIStore implements Store {
 	}
 
 	async writeRun(input: WriteRunInput): Promise<WriteRunResult> {
-		const localResult: WriteRunResult & { localPath?: string } =
-			await this.local.writeRun(input);
+		const localResult = await this.local.writeRun(input);
 		if (input.noUpload) {
-			return { id: localResult.id };
+			return localResult;
 		}
 		let cloudResult: WriteRunResult | undefined;
 		try {
-			const upload = {
+			cloudResult = await this.cloud.writeRun({
 				...input,
 				localId: localResult.id,
-				localPath: localResult.localPath,
-			};
-			cloudResult = await this.cloud.writeRun(upload);
+			});
 		} catch {
 			/* cloud write failures never discard the local write */
 		}
@@ -110,17 +99,17 @@ export class CLIStore implements Store {
 		};
 	}
 
-	async writeChecks(input: WriteChecksInput): Promise<ChecksWritten> {
-		const { localPaths }: ChecksWritten = await this.local.writeChecks(input);
-		if (!input.noUpload) {
-			try {
-				const upload = { ...input, localPaths };
-				return { ...(await this.cloud.writeChecks(upload)), localPaths };
-			} catch {
-				/* cloud write failures never discard the local write */
-			}
+	async writeChecks(input: WriteChecksInput): Promise<WriteChecksResult> {
+		await this.local.writeChecks(input);
+		if (input.noUpload) {
+			return {};
 		}
-		return { localPaths };
+		try {
+			return await this.cloud.writeChecks(input);
+		} catch {
+			/* cloud write failures never discard the local write */
+			return {};
+		}
 	}
 
 	async writeScreens(input: WriteScreensInput): Promise<WriteScreensResult> {
