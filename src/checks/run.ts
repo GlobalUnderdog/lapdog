@@ -542,7 +542,6 @@ export async function runChecks(options: Options, ports: Ports) {
 		};
 		let exitCode = result.exitCode;
 		printCheckResults(result.results, result.width, ports.now(), result.notRun);
-
 		if (result.message === undefined) {
 			const run = state;
 			const posts = await Promise.all(
@@ -556,20 +555,31 @@ export async function runChecks(options: Options, ports: Ports) {
 				pendingFailures: announceFailures,
 				finalFailures: posts.length - posted,
 			});
-			if (summary.message !== undefined) console.log(summary.message);
 			exitCode = summary.exitCode;
-			if (!state.stop.signal.aborted) {
-				const written = await store.writeChecks({
-					...checkWritePayload,
-					repo,
-					noUpload: options.noUpload,
-				});
+			const printSummary = () => {
+				if (summary.message !== undefined) console.log(summary.message);
+			};
+			if (state.stop.signal.aborted) printSummary();
+			else {
+				// Previews come before the totals line, and still print if the write fails.
+				const written = await store
+					.writeChecks({
+						...checkWritePayload,
+						repo,
+						noUpload: options.noUpload,
+					})
+					.catch(async (writeError) => {
+						await printFailurePreviews(result.results, store, info.sha);
+						printSummary();
+						throw writeError;
+					});
 				await printFailurePreviews(
 					result.results,
 					store,
 					info.sha,
 					written.localPaths,
 				);
+				printSummary();
 				if (written.url) {
 					await Promise.all(
 						result.posts.map((post) =>

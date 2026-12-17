@@ -108,7 +108,7 @@ export class LocalStore implements Store {
 			.select()
 			.from(commandRun)
 			.where(and(eq(commandRun.sha, commit), eq(commandRun.name, name)))
-			.orderBy(desc(commandRun.startedAt), desc(commandRun.id))
+			.orderBy(desc(commandRun.startedAt), sql`${commandRun}.rowid desc`)
 			.limit(1);
 		return row && readRun(row);
 	}
@@ -118,7 +118,7 @@ export class LocalStore implements Store {
 		const ranked = db
 			.select({
 				...getTableColumns(commandRun),
-				rank: sql<number>`row_number() over (partition by ${commandRun.name} order by ${commandRun.startedAt} desc, ${commandRun.id} desc)`.as(
+				rank: sql<number>`row_number() over (partition by ${commandRun.name} order by ${commandRun.startedAt} desc, ${commandRun}.rowid desc)`.as(
 					"rank",
 				),
 			})
@@ -193,7 +193,7 @@ export class LocalStore implements Store {
 		const ranked = db
 			.select({
 				...getTableColumns(checkResult),
-				rank: sql<number>`row_number() over (partition by ${checkResult.name} order by ${checkRun.createdAt} desc, ${checkRun.id} desc)`.as(
+				rank: sql<number>`row_number() over (partition by ${checkResult.name} order by ${checkRun.createdAt} desc, ${checkRun}.rowid desc)`.as(
 					"rank",
 				),
 			})
@@ -206,7 +206,7 @@ export class LocalStore implements Store {
 			.select({
 				notRun: checkRun.notRun,
 				workflow: workflow.as("workflow"),
-				rank: sql<number>`row_number() over (partition by ${workflow} order by ${checkRun.createdAt} desc, ${checkRun.id} desc)`.as(
+				rank: sql<number>`row_number() over (partition by ${workflow} order by ${checkRun.createdAt} desc, ${checkRun}.rowid desc)`.as(
 					"rank",
 				),
 			})
@@ -238,7 +238,7 @@ export class LocalStore implements Store {
 			.innerJoin(checkResult, eq(checkResult.runId, checkRun.id))
 			.leftJoin(artifact, eq(checkResult.logArtifactId, artifact.id))
 			.where(and(eq(checkRun.sha, commit), eq(checkResult.name, name)))
-			.orderBy(desc(checkRun.createdAt), desc(checkRun.id))
+			.orderBy(desc(checkRun.createdAt), sql`${checkRun}.rowid desc`)
 			.limit(1);
 		return row?.path ? this.logPath(row.path) : undefined;
 	}
@@ -291,7 +291,7 @@ export class LocalStore implements Store {
 			.select()
 			.from(screenRun)
 			.where(eq(screenRun.headSha, commit))
-			.orderBy(desc(screenRun.createdAt), desc(screenRun.id))
+			.orderBy(desc(screenRun.createdAt), sql`${screenRun}.rowid desc`)
 			.limit(1)
 			.as("latest");
 		const before = alias(artifact, "before"),

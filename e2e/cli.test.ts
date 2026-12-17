@@ -604,6 +604,9 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).toContain("timeout");
 		expect(result.stdout).toContain("fail output:\nshort failure");
 		expect(result.stdout).not.toContain("fail output (last 1,500");
+		expect(result.stdout.indexOf("fail output:")).toBeLessThan(
+			result.stdout.indexOf("Commit Status"),
+		);
 		const path = result.stdout.match(/full log: (.+\/fail\.log)/)?.[1] ?? "";
 		expect(path).toMatch(
 			/^\.git\/lapdog\/attachments\/checks\/[^/]+\/fail.log$/,

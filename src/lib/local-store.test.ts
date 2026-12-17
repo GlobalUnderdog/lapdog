@@ -290,3 +290,26 @@ test("refuses a database migrated by a newer lapdog", async () => {
 	db.$client.close();
 	await expect(openDatabase(dir)).rejects.toThrow(/newer lapdog/);
 });
+
+test("a later write wins when two runs share a millisecond", async () => {
+	const gitDir = folder();
+	const store = new LocalStore({ gitDir });
+	const post = (description: string) => ({
+		context: "lapdog/unit",
+		state: "success" as const,
+		description,
+	});
+	for (const description of ["first", "second", "third"])
+		await store.writeChecks({
+			sha: sha1,
+			posts: [post(description)],
+			logs: [],
+		});
+	const db = await openDatabase(join(gitDir, "lapdog"));
+	await db.$client.execute("update check_run set created_at = 1");
+	db.$client.close();
+	expect(
+		(await store.listChecks(sha1)).checks.map((c) => c.post.description),
+	).toEqual(["third"]);
+	await store.close();
+});
