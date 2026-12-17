@@ -129,11 +129,6 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 			},
 		],
 	});
-	await store.writeScreenAttachments(sha1, {
-		urls: { "btn-diff.png": "https://github.com/assets/1" },
-		cloudUrl: "https://cloud.test/screens/1",
-		storybookConfig: ".storybook",
-	});
 
 	const commit = await store.readCommit(sha1);
 	expect(commit.checks).toEqual([
@@ -157,11 +152,7 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 		baseSha: sha2,
 		headSha: sha1,
 		note: "1 changed",
-		attachments: {
-			urls: { "btn-diff.png": "https://github.com/assets/1" },
-			cloudUrl: "https://cloud.test/screens/1",
-			storybookConfig: ".storybook",
-		},
+		storybookConfig: ".storybook",
 	});
 	expect(await store.readCheckLog(sha1, "ci.yml/test")).toBe("boom\n");
 	expect(await store.readRunLog(sha1, runRes.id)).toBe("migrated ok\n");

@@ -1,12 +1,19 @@
 import {
 	type CommentCheck,
 	type CommentScreens,
+	extractScreensFromComment,
 	LAPDOG_COMMENT_MARKER,
+	type PreservedScreens,
 	renderEmojiComment,
 } from "../core/comment.js";
 import type { CommitRecords, Store } from "../core/store.js";
 import { createCLIStore } from "./cli-store.js";
-import { findPullRequest, type GitHubRepo, upsertComment } from "./clis/gh.js";
+import {
+	findPullRequest,
+	type GitHubRepo,
+	readMarkerCommentBody,
+	upsertComment,
+} from "./clis/gh.js";
 
 export function parseRepoSlug(slug: string): GitHubRepo {
 	const [owner, name] = slug.split("/");
@@ -27,6 +34,7 @@ export async function buildPrComment(
 	sha: string,
 	screensOverride?: CommentScreens,
 	storeArg?: Store,
+	preservedScreens?: PreservedScreens,
 ): Promise<string> {
 	const store = storeArg ?? (await createCLIStore().catch(() => undefined));
 	const records = store
@@ -55,36 +63,12 @@ export async function buildPrComment(
 		})),
 	]);
 
-	let screens = screensOverride;
-	if (!screens && records.screens?.attachments) {
-		const { attachments } = records.screens;
-		const config =
-			attachments.storybookConfig ??
-			records.screens.storybookConfig ??
-			".storybook";
-		screens = {
-			context: `lapdog/screens/${config}`,
-			baseSha: records.screens.baseSha,
-			headSha: records.screens.headSha,
-			note: records.screens.note,
-			cloudUrl: attachments.cloudUrl,
-			stories: records.screens.results.map((story) => ({
-				title: story.title,
-				name: story.name,
-				status: story.status,
-				images: story.images.flatMap(({ label, file }) => {
-					const url = attachments.urls[file];
-					return url ? [{ label, url }] : [];
-				}),
-			})),
-		};
-	}
-
 	return renderEmojiComment({
 		sha,
 		checks,
 		notRun: records.notRun.length > 0 ? records.notRun : undefined,
-		screens,
+		screens: screensOverride,
+		preservedScreens: screensOverride ? undefined : preservedScreens,
 		marker: LAPDOG_COMMENT_MARKER,
 	});
 }
@@ -98,7 +82,23 @@ export async function postPrComment(
 	const repo = parseRepoSlug(repoSlugStr);
 	const pr = options?.pr ?? findPullRequest(repo, branch);
 	if (!pr) return null;
-	const body = await buildPrComment(sha, options?.screens, options?.store);
+	let preservedScreens: PreservedScreens | undefined;
+	if (!options?.screens) {
+		try {
+			const existing = readMarkerCommentBody(repo, pr, LAPDOG_COMMENT_MARKER);
+			if (existing) {
+				preservedScreens = extractScreensFromComment(existing);
+			}
+		} catch {
+			/* best-effort preservation of existing screens section */
+		}
+	}
+	const body = await buildPrComment(
+		sha,
+		options?.screens,
+		options?.store,
+		preservedScreens,
+	);
 	const url = upsertComment(repo, pr, body, LAPDOG_COMMENT_MARKER);
 	return { pr, url };
 }

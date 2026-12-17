@@ -33,12 +33,6 @@ export type ScreenStory = {
 	images: ScreenStoryImage[];
 };
 
-export type ScreenAttachments = {
-	urls: Record<string, string>;
-	cloudUrl?: string;
-	storybookConfig?: string;
-};
-
 export type StoredScreens = {
 	baseSha: string;
 	headSha: string;
@@ -46,7 +40,6 @@ export type StoredScreens = {
 	storybookConfig?: string;
 	results: ScreenStory[];
 	outDir?: string;
-	attachments?: ScreenAttachments;
 };
 
 export type CommitRecords = {
@@ -122,10 +115,6 @@ export interface Store {
 
 	readScreens(commit: string): Promise<StoredScreens | undefined>;
 	writeScreens(input: WriteScreensInput): Promise<WriteScreensResult>;
-	writeScreenAttachments?(
-		commit: string,
-		attachments: ScreenAttachments,
-	): Promise<void>;
 
 	readCommit(commit: string): Promise<CommitRecords>;
 }

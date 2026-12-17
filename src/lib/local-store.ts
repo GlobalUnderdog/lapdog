@@ -27,7 +27,6 @@ import {
 import { type StatusPost, statusContext } from "../core/status.js";
 import type {
 	CommitRecords,
-	ScreenAttachments,
 	Store,
 	StoredCheck,
 	StoredNotRun,
@@ -71,12 +70,6 @@ const reportSchema = z.object({
 			),
 		}),
 	),
-});
-
-const attachmentsSchema = z.object({
-	urls: z.record(z.string(), z.string()),
-	cloudUrl: z.string().optional(),
-	storybookConfig: z.string().optional(),
 });
 
 const notRunFileSchema = z.object({
@@ -341,13 +334,7 @@ export class LocalStore implements Store {
 		if (!raw) return undefined;
 		const parsed = reportSchema.parse(JSON.parse(raw));
 		if (parsed.headSha !== commit) return undefined;
-		const rawAttachments = await optional(() =>
-			readFile(join(outDir, "attachments.json"), "utf8"),
-		);
-		const attachments = rawAttachments
-			? attachmentsSchema.parse(JSON.parse(rawAttachments))
-			: undefined;
-		return { ...parsed, outDir, attachments };
+		return { ...parsed, outDir };
 	}
 
 	async writeScreens(input: WriteScreensInput): Promise<WriteScreensResult> {
@@ -371,18 +358,6 @@ export class LocalStore implements Store {
 			}),
 		);
 		return {};
-	}
-
-	async writeScreenAttachments(
-		commit: string,
-		attachments: ScreenAttachments,
-	): Promise<void> {
-		const snapshot = join(this.screensDir, commit);
-		await mkdir(snapshot, { recursive: true });
-		await writeFile(
-			join(snapshot, "attachments.json"),
-			JSON.stringify(attachments),
-		);
 	}
 
 	async readCommit(commit: string): Promise<CommitRecords> {

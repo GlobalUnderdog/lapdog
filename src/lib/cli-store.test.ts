@@ -26,8 +26,6 @@ function mockStore() {
 		writeChecks: vi.fn<Store["writeChecks"]>(),
 		readScreens: vi.fn<Store["readScreens"]>(),
 		writeScreens: vi.fn<Store["writeScreens"]>(),
-		writeScreenAttachments:
-			vi.fn<NonNullable<Store["writeScreenAttachments"]>>(),
 		readCommit: vi.fn<Store["readCommit"]>(),
 	} satisfies Store;
 }

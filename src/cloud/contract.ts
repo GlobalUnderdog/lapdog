@@ -33,6 +33,17 @@ export const ShaSchema = z
 	.regex(/^[0-9a-f]{40}$/, "Commit SHA must be a 40-character hex string");
 
 export const CheckStateSchema = z.enum(["success", "failure"]);
+export const RunOutcomeSchema = z.enum(["passed", "failed", "timed-out"]);
+
+export const NotRunInputSchema = z.object({
+	workflowFile: z.string().min(1),
+	entries: z.array(
+		z.object({
+			job: z.string().min(1),
+			reason: z.string(),
+		}),
+	),
+});
 
 export const RelativeCwdSchema = z
 	.string()
@@ -59,6 +70,9 @@ export const CreateRunInputSchema = z.object({
 	cwd: RelativeCwdSchema,
 	state: CheckStateSchema,
 	description: z.string(),
+	outcome: RunOutcomeSchema.optional(),
+	exitCode: z.number().int().nullable().optional(),
+	durationMs: z.number().int().nonnegative().optional(),
 	startedAt: z.iso.datetime(),
 	localId: z.string().min(1),
 	logBytes: z.number().int().nonnegative().optional(),
@@ -96,6 +110,7 @@ export const CreateChecksInputSchema = z.object({
 			(checks) => new Set(checks.map((c) => c.name)).size === checks.length,
 			{ error: "Check names must be unique within a Run" },
 		),
+	notRun: NotRunInputSchema.optional(),
 });
 
 export const CreateChecksOutputSchema = z.object({
@@ -145,6 +160,7 @@ export const CreateScreensInputSchema = z.object({
 	headSha: ShaSchema,
 	branch: z.string().min(1),
 	note: z.string().optional(),
+	storybookConfig: z.string().optional(),
 	stories: z
 		.array(
 			z.object({
@@ -189,7 +205,76 @@ const PresentScreensSchema = z.object({
 });
 const ScopeInput = z.object({ repo: RepoSchema, commit: ShaSchema });
 
+const CloudLogReadSchema = z.union([
+	z.object({
+		status: z.literal("ready"),
+		readUrl: z.url(),
+		sizeBytes: z.number().int(),
+	}),
+	z.object({ status: z.enum(["expired", "missing"]) }),
+]);
+
+export const CommitRecordsOutputSchema = z.object({
+	checks: z.array(
+		z.object({
+			name: z.string(),
+			state: CheckStateSchema,
+			description: z.string(),
+			log: CloudLogReadSchema,
+		}),
+	),
+	notRun: z.array(
+		z.object({
+			job: z.string(),
+			reason: z.string(),
+		}),
+	),
+	runs: z.array(
+		z.object({
+			id: z.string(),
+			localId: z.string(),
+			name: z.string(),
+			argv: z.array(z.string()).min(1),
+			cwd: z.string(),
+			state: CheckStateSchema,
+			description: z.string(),
+			outcome: RunOutcomeSchema,
+			exitCode: z.number().int().nullable(),
+			durationMs: z.number().int().nonnegative(),
+			startedAt: z.iso.datetime(),
+			log: CloudLogReadSchema,
+		}),
+	),
+	screens: z
+		.object({
+			baseSha: ShaSchema,
+			headSha: ShaSchema,
+			note: z.string().nullable(),
+			storybookConfig: z.string().nullable(),
+			stories: z.array(
+				z.object({
+					id: z.string(),
+					title: z.string(),
+					name: z.string(),
+					status: z.enum(["changed", "added", "removed"]),
+					images: z.record(VariantSchema, z.url().nullable()),
+				}),
+			),
+		})
+		.nullable(),
+});
+export type CommitRecordsOutput = z.infer<typeof CommitRecordsOutputSchema>;
+
 export const cloudContract = {
+	commits: {
+		get: base
+			.route({
+				method: "GET",
+				path: "/commits/{commit}",
+			})
+			.input(ScopeInput)
+			.output(CommitRecordsOutputSchema),
+	},
 	shares: {
 		// Signed out: creates the temporary Workspace, its Share and an upload key.
 		createTemporary: base

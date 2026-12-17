@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RunRecord } from "../core/run-record.js";
-import { CloudReadNotImplementedError, CloudStore } from "./cloud-store.js";
+import { CloudStore } from "./cloud-store.js";
 
 const sha = "a".repeat(40);
+const baseSha = "b".repeat(40);
 const runRecord: RunRecord = {
 	version: 1,
 	name: "migrate",
@@ -15,29 +16,146 @@ const runRecord: RunRecord = {
 };
 
 describe("CloudStore", () => {
-	it("rejects read operations with CloudReadNotImplementedError until endpoints exist", async () => {
-		const store = new CloudStore();
-		await expect(store.latestRun(sha, "migrate")).rejects.toThrow(
-			CloudReadNotImplementedError,
-		);
-		await expect(store.listRuns(sha)).rejects.toThrow(
-			CloudReadNotImplementedError,
-		);
-		await expect(store.readRunLog(sha, "abc")).rejects.toThrow(
-			CloudReadNotImplementedError,
-		);
-		await expect(store.listChecks(sha)).rejects.toThrow(
-			CloudReadNotImplementedError,
-		);
-		await expect(store.readCheckLog(sha, "lint")).rejects.toThrow(
-			CloudReadNotImplementedError,
-		);
-		await expect(store.readScreens(sha)).rejects.toThrow(
-			CloudReadNotImplementedError,
-		);
-		await expect(store.readCommit(sha)).rejects.toThrow(
-			CloudReadNotImplementedError,
-		);
+	it("reads commit records, latestRun, and signed logs from cloud", async () => {
+		const fetchImpl = vi.fn((input: string | URL | Request) => {
+			const url =
+				typeof input === "string"
+					? input
+					: input instanceof URL
+						? input.toString()
+						: input.url;
+			if (url.includes(`/api/v1/commits/${sha}`)) {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							checks: [
+								{
+									name: "lint",
+									state: "failure",
+									description: "failed in 2s (exit 1)",
+									log: {
+										status: "ready",
+										readUrl: "https://blob.test/lint.log",
+										sizeBytes: 9,
+									},
+								},
+							],
+							notRun: [{ job: "deploy", reason: "needs secrets" }],
+							runs: [
+								{
+									id: "run_cloud_1",
+									localId: "abc123",
+									name: "migrate",
+									argv: ["pnpm", "migrate"],
+									cwd: ".",
+									state: "success",
+									description: "passed in 1s",
+									outcome: "passed",
+									exitCode: 0,
+									durationMs: 1000,
+									startedAt: "2026-12-16T12:00:00.000Z",
+									log: {
+										status: "ready",
+										readUrl: "https://blob.test/migrate.log",
+										sizeBytes: 12,
+									},
+								},
+							],
+							screens: {
+								baseSha,
+								headSha: sha,
+								note: "1 changed",
+								storybookConfig: "apps/cloud/.storybook",
+								stories: [
+									{
+										id: "btn",
+										title: "Button",
+										name: "Primary",
+										status: "changed",
+										images: {
+											before: "https://blob.test/before.png",
+											after: "https://blob.test/after.png",
+											diff: "https://blob.test/diff.png",
+										},
+									},
+								],
+							},
+						}),
+						{ status: 200, headers: { "Content-Type": "application/json" } },
+					),
+				);
+			}
+			if (url === "https://blob.test/lint.log") {
+				return Promise.resolve(new Response("lint fail", { status: 200 }));
+			}
+			if (url === "https://blob.test/migrate.log") {
+				return Promise.resolve(new Response("migrated ok\n", { status: 200 }));
+			}
+			return Promise.resolve(new Response("not found", { status: 404 }));
+		});
+
+		const store = new CloudStore({
+			deps: {
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => ({ token: "tok", source: "env" }),
+				fetchImpl,
+			},
+			resolveRepoContext: async () => ({ repo: "acme/web", branch: "feat" }),
+		});
+
+		const commit = await store.readCommit(sha);
+		expect(commit.checks).toEqual([
+			{
+				name: "lint",
+				post: {
+					context: "lapdog/lint",
+					state: "failure",
+					description: "failed in 2s (exit 1)",
+				},
+			},
+		]);
+		expect(commit.notRun).toEqual([{ job: "deploy", reason: "needs secrets" }]);
+		expect(commit.runs).toHaveLength(1);
+		expect(commit.runs[0]).toMatchObject({
+			id: "abc123",
+			name: "migrate",
+			record: runRecord,
+			hasLog: true,
+		});
+		expect(commit.screens).toMatchObject({
+			baseSha,
+			headSha: sha,
+			note: "1 changed",
+			storybookConfig: "apps/cloud/.storybook",
+		});
+
+		expect(await store.readCheckLog(sha, "lint")).toBe("lint fail");
+		expect(await store.readRunLog(sha, "abc123")).toBe("migrated ok\n");
+		expect(await store.latestRun(sha, "migrate")).toEqual({
+			id: "abc123",
+			record: runRecord,
+		});
+		expect(await store.latestRun(sha, "missing")).toBeUndefined();
+	});
+
+	it("fails strictly when reading without auth or repo context", async () => {
+		const noRepo = new CloudStore({
+			deps: {
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => ({ token: "tok", source: "env" }),
+			},
+			resolveRepoContext: async () => null,
+		});
+		await expect(noRepo.readCommit(sha)).rejects.toThrow(/repository context/);
+
+		const noAuth = new CloudStore({
+			deps: {
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => null,
+			},
+			resolveRepoContext: async () => ({ repo: "acme/web", branch: "feat" }),
+		});
+		await expect(noAuth.readCommit(sha)).rejects.toThrow(/not authenticated/);
 	});
 
 	it("skips writeRun cleanly when unauthenticated without warning", async () => {
@@ -121,7 +239,7 @@ describe("CloudStore", () => {
 			await store.writeScreens({
 				repo: "owner/repo",
 				branch: "feat",
-				baseSha: "b".repeat(40),
+				baseSha,
 				headSha: sha,
 				results: [],
 				outDir: "/tmp/out",

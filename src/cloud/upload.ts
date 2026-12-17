@@ -24,6 +24,7 @@ export interface UploadChecksParams {
 	branch: string;
 	posts: UploadPostInput[];
 	logs: UploadLogInput[];
+	notRun?: CreateChecksInput["notRun"];
 	noUpload?: boolean;
 }
 
@@ -113,6 +114,7 @@ export async function uploadChecks(
 			sha: params.sha,
 			branch: params.branch,
 			checks,
+			...(params.notRun ? { notRun: params.notRun } : {}),
 		});
 	} catch (error) {
 		reportUploadError(error, {

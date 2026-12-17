@@ -160,6 +160,23 @@ function listMarkerCommentIds(
 		.filter(Boolean);
 }
 
+/** Reads the body of the first PR comment carrying `marker`, if any. */
+export function readMarkerCommentBody(
+	repo: GitHubRepo,
+	pr: number,
+	marker: string,
+): string | undefined {
+	const base = `repos/${repo.owner}/${repo.name}`;
+	const body = gh([
+		"api",
+		"--paginate",
+		`${base}/issues/${pr}/comments`,
+		"--jq",
+		`[.[] | select(.body | contains(${JSON.stringify(marker)}))][0].body // empty`,
+	]);
+	return body || undefined;
+}
+
 /** Deletes all PR comments carrying `marker`. */
 export function deleteMarkerComments(
 	repo: GitHubRepo,

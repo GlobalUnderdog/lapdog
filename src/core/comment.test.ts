@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+	extractScreensFromComment,
 	LAPDOG_COMMENT_MARKER,
 	MAX_COMMENT_CHARS,
 	renderEmojiComment,
@@ -138,6 +139,23 @@ test("renders screens summary line and story images", () => {
 	);
 	expect(body).toContain("#### Button — Primary (Changed)");
 	expect(body).toContain("Compare before and after");
+
+	const preserved = extractScreensFromComment(body);
+	expect(preserved?.bullet).toBe("- ❌ `lapdog/screens/.storybook` 1 changed");
+	expect(preserved?.block).toContain("Interactive compare view");
+
+	const rerendered = renderEmojiComment({
+		sha,
+		marker: LAPDOG_COMMENT_MARKER,
+		checks: [
+			{ context: "lapdog/unit", state: "success", description: "passed in 2s" },
+		],
+		preservedScreens: preserved,
+	});
+	expect(rerendered).toContain("- ✅ `lapdog/unit` passed in 2s");
+	expect(rerendered).toContain("- ❌ `lapdog/screens/.storybook` 1 changed");
+	expect(rerendered).toContain("Interactive compare view");
+	expect(rerendered).toContain("Compare before and after");
 });
 
 test("renders share markdown with badges for checks and screens", () => {

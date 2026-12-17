@@ -2,7 +2,6 @@ import { CloudStore } from "../cloud/cloud-store.js";
 import type { RunRecord } from "../core/run-record.js";
 import type {
 	CommitRecords,
-	ScreenAttachments,
 	Store,
 	StoredCheck,
 	StoredNotRun,
@@ -24,28 +23,21 @@ export interface CLIStoreOptions {
 	local: Store;
 	cloud: Store;
 	isLoggedIn: () => Promise<boolean>;
-	/**
-	 * Temporary gate while CloudStore read endpoints are unimplemented.
-	 * Defaults to true so CLIStore is strict by default.
-	 */
-	cloudReadsEnabled?: boolean;
 }
 
 export class CLIStore implements Store {
 	private readonly local: Store;
 	private readonly cloud: Store;
 	private readonly isLoggedIn: () => Promise<boolean>;
-	private readonly cloudReadsEnabled: boolean;
 
 	constructor(options: CLIStoreOptions) {
 		this.local = options.local;
 		this.cloud = options.cloud;
 		this.isLoggedIn = options.isLoggedIn;
-		this.cloudReadsEnabled = options.cloudReadsEnabled ?? true;
 	}
 
 	private async readStore(): Promise<Store> {
-		if (this.cloudReadsEnabled && (await this.isLoggedIn())) {
+		if (await this.isLoggedIn()) {
 			return this.cloud;
 		}
 		return this.local;
@@ -132,18 +124,10 @@ export class CLIStore implements Store {
 			return {};
 		}
 	}
-
-	async writeScreenAttachments(
-		commit: string,
-		attachments: ScreenAttachments,
-	): Promise<void> {
-		await this.local.writeScreenAttachments?.(commit, attachments);
-	}
 }
 
 export async function createCLIStore(options?: {
 	cwd?: string;
-	cloudReadsEnabled?: boolean;
 }): Promise<CLIStore> {
 	const cwd = options?.cwd ?? process.cwd();
 	const root = await git.repositoryRoot(cwd);
@@ -165,7 +149,5 @@ export async function createCLIStore(options?: {
 		local,
 		cloud,
 		isLoggedIn: async () => Boolean(await resolveToken(resolveApiUrl())),
-		// TODO: enable once CloudStore read endpoints are added to cloudContract.
-		cloudReadsEnabled: options?.cloudReadsEnabled ?? false,
 	});
 }

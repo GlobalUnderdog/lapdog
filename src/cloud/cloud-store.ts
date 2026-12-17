@@ -1,6 +1,8 @@
-import type { RunRecord } from "../core/run-record.js";
+import { type RunRecord, runResultPost } from "../core/run-record.js";
+import { statusContext } from "../core/status.js";
 import type {
 	CommitRecords,
+	ScreenStory,
 	Store,
 	StoredCheck,
 	StoredNotRun,
@@ -14,21 +16,40 @@ import type {
 	WriteScreensResult,
 } from "../core/store.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
+import { createCloudClient } from "./client.js";
+import { type CommitRecordsOutput, ShaSchema, variants } from "./contract.js";
 import { uploadChecks } from "./upload.js";
 import { uploadRun } from "./upload-run.js";
 import { uploadScreens } from "./upload-screens.js";
-import type { UploadDeps } from "./upload-transport.js";
-
-export class CloudReadNotImplementedError extends Error {
-	constructor(operation: string) {
-		super(`CloudStore.${operation} is not implemented yet`);
-		this.name = "CloudReadNotImplementedError";
-	}
-}
+import { API_TIMEOUT_MS, type UploadDeps } from "./upload-transport.js";
 
 export interface CloudStoreOptions {
 	deps?: UploadDeps;
 	resolveRepoContext?: () => Promise<{ repo: string; branch: string } | null>;
+}
+
+function capitalizeStatus(
+	status: "changed" | "added" | "removed",
+): ScreenStory["status"] {
+	switch (status) {
+		case "changed":
+			return "Changed";
+		case "added":
+			return "Added";
+		case "removed":
+			return "Removed";
+	}
+}
+
+function capitalizeVariant(variant: (typeof variants)[number]): string {
+	switch (variant) {
+		case "before":
+			return "Before";
+		case "after":
+			return "After";
+		case "diff":
+			return "Diff";
+	}
 }
 
 export class CloudStore implements Store {
@@ -37,43 +58,186 @@ export class CloudStore implements Store {
 		repo: string;
 		branch: string;
 	} | null>;
+	private readonly checkLogUrls = new Map<string, string>();
+	private readonly runLogUrls = new Map<string, string>();
+	private readonly loadedCommits = new Set<string>();
 
 	constructor(options: CloudStoreOptions = {}) {
 		this.deps = options.deps ?? {};
 		this.resolveRepoContext = options.resolveRepoContext;
 	}
 
-	latestRun(
-		_commit: string,
-		_name: string,
+	private async readClient() {
+		const apiUrl = this.deps.apiUrl ?? resolveApiUrl();
+		const tokenResolver = this.deps.resolveToken ?? resolveToken;
+		const auth = await tokenResolver(apiUrl);
+		if (!auth) {
+			throw new Error("not authenticated with lapdog cloud");
+		}
+		const fetchImpl = this.deps.fetchImpl ?? fetch;
+		const timeoutMs = this.deps.apiTimeoutMs ?? API_TIMEOUT_MS;
+		const client = createCloudClient({
+			apiUrl,
+			token: auth.token,
+			fetchImpl,
+			timeoutMs,
+		});
+		return { client, fetchImpl, timeoutMs };
+	}
+
+	private async fetchLog(url: string): Promise<string> {
+		const fetchImpl = this.deps.fetchImpl ?? fetch;
+		const timeoutMs = this.deps.apiTimeoutMs ?? API_TIMEOUT_MS;
+		const response = await fetchImpl(url, {
+			signal: AbortSignal.timeout(timeoutMs),
+		});
+		if (!response.ok) {
+			throw new Error(`failed to fetch cloud log (HTTP ${response.status})`);
+		}
+		return await response.text();
+	}
+
+	private mapCommitRecords(
+		commit: string,
+		data: CommitRecordsOutput,
+	): CommitRecords {
+		const checks: StoredCheck[] = data.checks.map((c) => {
+			if (c.log.status === "ready") {
+				this.checkLogUrls.set(`${commit}:${c.name}`, c.log.readUrl);
+			}
+			return {
+				name: c.name,
+				post: {
+					context: statusContext(c.name),
+					state: c.state,
+					description: c.description,
+				},
+			};
+		});
+
+		const runs: StoredRun[] = data.runs.map((r) => {
+			const id = r.localId || r.id;
+			if (r.log.status === "ready") {
+				this.runLogUrls.set(`${commit}:${id}`, r.log.readUrl);
+				this.runLogUrls.set(`${commit}:${r.id}`, r.log.readUrl);
+			}
+			const record: RunRecord = {
+				version: 1,
+				name: r.name,
+				commit,
+				command: { argv: r.argv, cwd: r.cwd },
+				outcome: r.outcome,
+				exitCode: r.exitCode,
+				startedAt: r.startedAt,
+				durationMs: r.durationMs,
+			};
+			return {
+				id,
+				name: r.name,
+				record,
+				post: runResultPost(record),
+				hasLog: r.log.status === "ready",
+			};
+		});
+
+		const screens: StoredScreens | undefined = data.screens
+			? {
+					baseSha: data.screens.baseSha,
+					headSha: data.screens.headSha,
+					note: data.screens.note ?? undefined,
+					storybookConfig: data.screens.storybookConfig ?? undefined,
+					results: data.screens.stories.map((s) => ({
+						id: s.id,
+						title: s.title,
+						name: s.name,
+						status: capitalizeStatus(s.status),
+						images: variants.flatMap((variant) =>
+							s.images[variant]
+								? [
+										{
+											label: capitalizeVariant(variant),
+											file: `${s.id}-${variant}.png`,
+										},
+									]
+								: [],
+						),
+					})),
+				}
+			: undefined;
+
+		this.loadedCommits.add(commit);
+		return {
+			checks,
+			notRun: data.notRun,
+			runs,
+			screens,
+		};
+	}
+
+	async readCommit(commit: string): Promise<CommitRecords> {
+		if (!ShaSchema.safeParse(commit).success) {
+			return { checks: [], notRun: [], runs: [] };
+		}
+		const context = await this.resolveRepoContext?.();
+		if (!context) {
+			throw new Error(
+				"cannot read from CloudStore without a GitHub repository context",
+			);
+		}
+		const { client } = await this.readClient();
+		const data = await client.commits.get({ repo: context.repo, commit });
+		return this.mapCommitRecords(commit, data);
+	}
+
+	async latestRun(
+		commit: string,
+		name: string,
 	): Promise<{ id: string; record: RunRecord } | undefined> {
-		return Promise.reject(new CloudReadNotImplementedError("latestRun"));
+		const runs = await this.listRuns(commit);
+		const match = runs.find((entry) => entry.name === name);
+		return match ? { id: match.id, record: match.record } : undefined;
 	}
 
-	listRuns(_commit: string): Promise<StoredRun[]> {
-		return Promise.reject(new CloudReadNotImplementedError("listRuns"));
+	async listRuns(commit: string): Promise<StoredRun[]> {
+		const { runs } = await this.readCommit(commit);
+		return runs;
 	}
 
-	readRunLog(_commit: string, _id: string): Promise<string | undefined> {
-		return Promise.reject(new CloudReadNotImplementedError("readRunLog"));
+	async readRunLog(commit: string, id: string): Promise<string | undefined> {
+		const key = `${commit}:${id}`;
+		let url = this.runLogUrls.get(key);
+		if (!(url || this.loadedCommits.has(commit))) {
+			await this.readCommit(commit);
+			url = this.runLogUrls.get(key);
+		}
+		if (!url) return undefined;
+		return await this.fetchLog(url);
 	}
 
-	listChecks(
-		_commit: string,
+	async listChecks(
+		commit: string,
 	): Promise<{ checks: StoredCheck[]; notRun: StoredNotRun[] }> {
-		return Promise.reject(new CloudReadNotImplementedError("listChecks"));
+		const { checks, notRun } = await this.readCommit(commit);
+		return { checks, notRun };
 	}
 
-	readCheckLog(_commit: string, _name: string): Promise<string | undefined> {
-		return Promise.reject(new CloudReadNotImplementedError("readCheckLog"));
+	async readCheckLog(
+		commit: string,
+		name: string,
+	): Promise<string | undefined> {
+		const key = `${commit}:${name}`;
+		let url = this.checkLogUrls.get(key);
+		if (!(url || this.loadedCommits.has(commit))) {
+			await this.readCommit(commit);
+			url = this.checkLogUrls.get(key);
+		}
+		if (!url) return undefined;
+		return await this.fetchLog(url);
 	}
 
-	readScreens(_commit: string): Promise<StoredScreens | undefined> {
-		return Promise.reject(new CloudReadNotImplementedError("readScreens"));
-	}
-
-	readCommit(_commit: string): Promise<CommitRecords> {
-		return Promise.reject(new CloudReadNotImplementedError("readCommit"));
+	async readScreens(commit: string): Promise<StoredScreens | undefined> {
+		const { screens } = await this.readCommit(commit);
+		return screens;
 	}
 
 	async writeRun(input: WriteRunInput): Promise<WriteRunResult> {
@@ -124,6 +288,7 @@ export class CloudStore implements Store {
 			},
 			effectiveDeps,
 		);
+		this.loadedCommits.delete(input.record.commit);
 		return {
 			id: uploaded?.id ?? localId,
 			url: uploaded?.url,
@@ -152,10 +317,12 @@ export class CloudStore implements Store {
 					check: { name: entry.name },
 					log: entry.log,
 				})),
+				notRun: input.notRun,
 				noUpload: input.noUpload,
 			},
 			this.deps,
 		);
+		this.loadedCommits.delete(input.sha);
 		return uploaded ? { id: uploaded.id, url: uploaded.url } : {};
 	}
 
@@ -178,12 +345,14 @@ export class CloudStore implements Store {
 				baseSha: input.baseSha,
 				headSha: input.headSha,
 				note: input.note,
+				storybookConfig: input.storybookConfig,
 				results: input.results,
 				outDir: input.outDir,
 				noUpload: input.noUpload,
 			},
 			this.deps,
 		);
+		this.loadedCommits.delete(input.headSha);
 		return uploaded ? { id: uploaded.id, url: uploaded.url } : {};
 	}
 }

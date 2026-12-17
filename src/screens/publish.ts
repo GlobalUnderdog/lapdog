@@ -47,11 +47,6 @@ export async function publishReport(
 		}
 	}
 	const storybookConfig = report.storybookConfig ?? ".storybook";
-	await report.store?.writeScreenAttachments?.(head, {
-		urls: fileUrlMap,
-		cloudUrl: report.cloudUrl,
-		storybookConfig,
-	});
 	const screensSection: CommentScreens = {
 		context: `lapdog/screens/${storybookConfig}`,
 		baseSha: base,
