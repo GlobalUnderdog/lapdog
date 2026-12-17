@@ -6,7 +6,6 @@ import { uploadChecks } from "./upload.js";
 import { prepareLogForUpload } from "./upload-transport.js";
 
 const SHA = "a".repeat(40);
-const SHA7 = SHA.slice(0, 7);
 
 function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -20,14 +19,14 @@ describe("prepareLogForUpload", () => {
 		const content = "line 1\nline 2\n";
 		const result = prepareLogForUpload(
 			content,
-			`.git/lapdog/logs/${SHA7}/unit.log`,
+			`.git/lapdog/attachments/checks/example/unit.log`,
 			1024,
 		);
 		expect(new TextDecoder().decode(result)).toBe(content);
 	});
 
 	test("keeps the last maxBytes and prepends exact marker line when over limit", () => {
-		const localPath = `.git/lapdog/logs/${SHA7}/unit.log`;
+		const localPath = `.git/lapdog/attachments/checks/example/unit.log`;
 		const content = `${"a".repeat(200)}TAIL_MARKER_END\n`;
 		const maxBytes = 140;
 
@@ -78,7 +77,11 @@ describe("uploadChecks", () => {
 			},
 		],
 		logs: [
-			{ check: { name: "lint" }, log: "lint ok\n" },
+			{
+				check: { name: "lint" },
+				localPath: ".git/lapdog/attachments/checks/example/lint.log",
+				log: "lint ok\n",
+			},
 			{ check: { name: "unit" }, log: "FAIL test\n" },
 		],
 	};
@@ -276,7 +279,7 @@ describe("uploadChecks", () => {
 		]);
 		expect(finalizedCalled).toBe(true);
 		expect(stderr).toHaveBeenCalledWith(
-			`warning: could not upload logs for lint; they are in .git/lapdog/logs/${SHA7}/`,
+			`warning: could not upload logs for lint; local logs: .git/lapdog/attachments/checks/example/lint.log`,
 		);
 		expect(stdout).toHaveBeenCalledWith(
 			"uploaded 1 log: https://cloud.test/checks/run_456",

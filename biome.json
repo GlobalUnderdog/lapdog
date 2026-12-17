@@ -1,7 +1,13 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
 	"files": {
-		"includes": ["**", "!**/dist", "!**/node_modules", "!**/.vitest"]
+		"includes": [
+			"**",
+			"!**/dist",
+			"!**/node_modules",
+			"!**/.vitest",
+			"!drizzle/meta"
+		]
 	},
 	"formatter": {
 		"enabled": true
@@ -287,7 +293,8 @@
 											"../init/**",
 											"../summary/**",
 											"../auth/command*",
-											"../auth/run*"
+											"../auth/run*",
+											"**/db/**"
 										],
 										"message": "Producers never import each other or main. Move pure rules to src/core and adapters to src/lib."
 									}
@@ -328,7 +335,8 @@
 											"../init/**",
 											"../summary/**",
 											"../auth/command*",
-											"../auth/run*"
+											"../auth/run*",
+											"**/db/**"
 										],
 										"message": "Producers never import each other or main. Move pure rules to src/core and adapters to src/lib."
 									},
@@ -413,6 +421,31 @@
 				"rules": {
 					"style": {
 						"noRestrictedImports": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/db/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"*",
+											"**/*",
+											"!drizzle-orm",
+											"!drizzle-orm/sqlite-core"
+										],
+										"message": "Shared columns may import only Drizzle SQL and SQLite declarations."
+									}
+								]
+							}
+						}
 					}
 				}
 			}

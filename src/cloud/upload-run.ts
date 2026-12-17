@@ -17,6 +17,7 @@ export interface UploadRunParams {
 	localId: string;
 	record: RunRecord;
 	log?: string | Uint8Array;
+	localPath?: string;
 	noUpload?: boolean;
 }
 
@@ -44,7 +45,9 @@ export async function uploadRun(
 		maxLogBytes,
 		strict,
 	} = ctx;
-	const localLocation = `it is in .git/lapdog/runs/${params.localId}/`;
+	const localLocation = params.localPath
+		? `it is in ${params.localPath}`
+		: undefined;
 
 	if (!ShaSchema.safeParse(params.record.commit).success) {
 		stderr(SHA256_SKIP_WARNING);
@@ -53,7 +56,7 @@ export async function uploadRun(
 
 	const post = runResultPost(params.record);
 	const state = post.state === "failure" ? "failure" : "success";
-	const localLogPath = `.git/lapdog/runs/${params.localId}/attachments/output.log`;
+	const localLogPath = params.localPath ?? "the Local Store";
 	const logText =
 		params.log === undefined
 			? undefined
@@ -122,7 +125,7 @@ export async function uploadRun(
 
 	if (finalized.missing) {
 		stderr(
-			`warning: could not upload log for ${params.record.name}; it is in .git/lapdog/runs/${params.localId}/`,
+			`warning: could not upload log for ${params.record.name}${localLocation ? `; ${localLocation}` : ""}`,
 		);
 	}
 

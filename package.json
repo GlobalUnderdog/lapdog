@@ -12,11 +12,13 @@
 		"lapdog": "bin/lapdog.js"
 	},
 	"files": [
+		"drizzle",
 		"bin",
 		"dist",
 		"skills"
 	],
 	"scripts": {
+		"db:generate": "drizzle-kit generate",
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
 		"test": "vitest run --exclude 'e2e/**'",
@@ -27,6 +29,8 @@
 		"prepare": "husky"
 	},
 	"dependencies": {
+		"@libsql/client": "^0.17.4",
+		"drizzle-orm": "0.45.2",
 		"@orpc/client": "^1.17.3",
 		"@orpc/contract": "^1.17.3",
 		"@orpc/openapi-client": "^1.17.3",
@@ -40,6 +44,7 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
+		"drizzle-kit": "^0.31.4",
 		"@biomejs/biome": "^2.6.8",
 		"@types/node": "^24.19.2",
 		"@types/picomatch": "^4.0.3",

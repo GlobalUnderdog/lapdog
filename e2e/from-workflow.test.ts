@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import dedent from "dedent";
 import { afterEach, describe, expect, test } from "vitest";
 import YAML from "yaml";
+import { createLocalStore } from "../src/lib/local-store.ts";
 
 const BIN = join(process.cwd(), "bin/lapdog.js");
 const tempDirs: string[] = [];
@@ -275,20 +276,11 @@ describe("lapdog checks --from-workflow (fake act)", () => {
 			new Set(["lapdog/ci.yml/lint", "lapdog/ci.yml/test"]),
 		);
 
-		// Verify logs and not-run.json written under .git/lapdog/logs/<sha7>/ci.yml/
-		const logBase = join(
-			fx.repo,
-			".git/lapdog/logs",
-			fx.sha.slice(0, 7),
-			"ci.yml",
-		);
-		expect(await readFile(join(logBase, "lint.log"), "utf8")).toContain(
+		const store = await createLocalStore(fx.repo);
+		expect(await store.readCheckLog(fx.sha, "ci.yml/lint")).toContain(
 			"lint succeeded",
 		);
-		const notRunJson = JSON.parse(
-			await readFile(join(logBase, "not-run.json"), "utf8"),
-		);
-		expect(notRunJson.notRun).toEqual([
+		expect((await store.listChecks(fx.sha)).notRun).toEqual([
 			{ job: "ci.yml/e2e", reason: "needs secret DATABASE_URL" },
 			{ job: "ci.yml/macos-test", reason: "runs-on macos-latest" },
 		]);

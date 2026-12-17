@@ -31,6 +31,7 @@ const baseParams = {
 	branch: "add-migration",
 	localId: "4ab31c2def",
 	record: baseRecord,
+	localPath: ".git/lapdog/attachments/run/4ab31c2def/output.log",
 	log: "Applying 3 migrations\n",
 };
 
@@ -223,7 +224,7 @@ describe("uploadRun", () => {
 
 		expect(finalized).toBe(true);
 		expect(stderr).toHaveBeenCalledWith(
-			"warning: could not upload log for migrate; it is in .git/lapdog/runs/4ab31c2def/",
+			"warning: could not upload log for migrate; it is in .git/lapdog/attachments/run/4ab31c2def/output.log",
 		);
 		expect(stdout).toHaveBeenCalledWith(
 			"uploaded log: https://cloud.test/workspace/ws-1/runs/run_fail_put",

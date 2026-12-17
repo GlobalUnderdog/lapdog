@@ -14,7 +14,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { runRecord } from "../src/run/store.ts";
+import { LocalStore } from "../src/lib/local-store.ts";
 
 const bin = join(process.cwd(), "bin/lapdog.js");
 function fixture() {
@@ -38,7 +38,7 @@ function fixture() {
 		"-qm",
 		"initial",
 	);
-	const runs = join(base, "repo", ".git/lapdog/runs");
+	const runs = join(base, "repo", ".git/lapdog/attachments/run");
 	const posts = join(base, "posts");
 	writeFileSync(join(base, "gh"), '#!/bin/sh\necho "$*" >> "$POSTS"\n', {
 		mode: 0o755,
@@ -52,14 +52,13 @@ function fixture() {
 			...options,
 			encoding: "utf8",
 		});
-	const record = (id: string) =>
-		runRecord.parse(
-			JSON.parse(readFileSync(join(runs, id, "record.json"), "utf8")),
-		);
+	const store = new LocalStore({ gitDir: join(base, "repo", ".git") });
+	onTestFinished(() => store.close());
+	const record = async (id: string) => (await store.readRunByPrefix(id)).record;
 	return { base, git, file, runs, posts, options, cli, record };
 }
 
-test("streams both channels, preserves argv and collects files", () => {
+test("streams both channels, preserves argv and collects files", async () => {
 	const { runs, cli, record, posts } = fixture();
 	const result = cli(
 		"run",
@@ -74,20 +73,19 @@ test("streams both channels, preserves argv and collects files", () => {
 	expect(result.stdout).toBe("--a b\n");
 	expect(result.stderr).toContain("oops");
 	const [id] = readdirSync(runs);
-	expect(record(id)).toMatchObject({
+	expect(await record(id)).toMatchObject({
 		command: { cwd: "sub" },
 		outcome: "passed",
 		exitCode: 0,
 	});
-	const read = (name: string) =>
-		readFileSync(join(runs, id, "attachments", name), "utf8");
+	const read = (name: string) => readFileSync(join(runs, id, name), "utf8");
 	expect(read("report.txt")).toBe("first");
 	expect(read("output.log")).toContain("--a b");
 	expect(read("output.log")).toContain("oops");
 	expect(existsSync(posts)).toBe(false);
 });
 
-test("reports failures, timeout and invalid arguments", () => {
+test("reports failures, timeout and invalid arguments", async () => {
 	const { cli, runs, record } = fixture();
 	expect(cli("run", "--name", "bad/name", "--", "true").status).toBe(2);
 	expect(cli("run", "--timeout", "0", "--", "true").status).toBe(2);
@@ -95,7 +93,7 @@ test("reports failures, timeout and invalid arguments", () => {
 	expect(
 		cli("run", "--timeout", "0.1", "--", "sh", "-c", "sleep 30 & wait").status,
 	).toBe(124);
-	expect(readdirSync(runs).map(record)).toEqual(
+	expect(await Promise.all(readdirSync(runs).map(record))).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({ outcome: "failed", exitCode: 17 }),
 			expect.objectContaining({ outcome: "timed-out", exitCode: null }),
@@ -103,7 +101,7 @@ test("reports failures, timeout and invalid arguments", () => {
 	);
 });
 
-test("posts statuses and reruns from a dirty branch without disturbing it", () => {
+test("posts statuses and reruns from a dirty branch without disturbing it", async () => {
 	const { cli, runs, record, posts, git, file } = fixture();
 	const sha = git("rev-parse", "HEAD");
 	const result = cli(
@@ -142,7 +140,7 @@ test("posts statuses and reruns from a dirty branch without disturbing it", () =
 	expect(replay.status, replay.stderr).toBe(0);
 	expect(replay.stdout).toBe("first");
 	expect(replay.stderr).toContain(`matches ${id}: passed`);
-	expect(readdirSync(runs).map(record)).toContainEqual(
+	expect(await Promise.all(readdirSync(runs).map(record))).toContainEqual(
 		expect.objectContaining({ commit: sha, name: "read" }),
 	);
 	expect(git("branch", "--show-current")).toBe("other");

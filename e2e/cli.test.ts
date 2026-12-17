@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import dedent from "dedent";
 import { describe, expect, test } from "vitest";
-import { resolveGitDir } from "../src/lib/clis/git.ts";
+import { createLocalStore } from "../src/lib/local-store.ts";
 
 const BIN = join(process.cwd(), "bin/lapdog.js");
 const REAL_GIT = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
@@ -604,8 +604,15 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).toContain("timeout");
 		expect(result.stdout).toContain("fail output:\nshort failure");
 		expect(result.stdout).not.toContain("fail output (last 1,500");
-		expect(result.stdout).toContain(
-			`full log: .git/lapdog/logs/${repo.sha.slice(0, 7)}/fail.log`,
+		expect(result.stdout.indexOf("fail output:")).toBeLessThan(
+			result.stdout.indexOf("Commit Status"),
+		);
+		const path = result.stdout.match(/full log: (.+\/fail\.log)/)?.[1] ?? "";
+		expect(path).toMatch(
+			/^\.git\/lapdog\/attachments\/checks\/[^/]+\/fail.log$/,
+		);
+		expect(await readFile(join(repo.dir, path), "utf8")).toContain(
+			"short failure",
 		);
 		expect(result.stdout).toContain(
 			`posted 3 Commit Statuses to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; 2 of 3 Checks failed`,
@@ -1091,13 +1098,11 @@ exec ${REAL_GIT} "$@"
 `);
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-task5-"));
 		const postLog = join(dir, "posts.log");
-		await mkdir(
-			join(repo.dir, ".git", "lapdog/logs", repo.sha.slice(0, 7), "slow.log"),
-			{ recursive: true },
-		);
+		await mkdir(join(repo.dir, ".git/lapdog"), { recursive: true });
+		await writeFile(join(repo.dir, ".git/lapdog/attachments"), "blocked");
 		const result = runChecks(repo, [], { GH_POST_LOG: postLog });
 		expect(result.status).toBe(1);
-		expect(result.stderr).toContain("EISDIR");
+		expect(result.stderr).toContain("ENOTDIR");
 		const posts = await readFile(postLog, "utf8");
 		for (const name of ["instant", "slow"]) {
 			expect(posts).toContain(`state=pending -f context=lapdog/${name}`);
@@ -1994,9 +1999,9 @@ exec ${REAL_GIT} "$@"
 		expect(existsSync(cwd)).toBe(false);
 		const keptCwd = (await readFile(join(out, "kept-cwd"), "utf8")).trim();
 		expect(existsSync(join(keptCwd, "committed.txt"))).toBe(true);
-		const log = await readFile(
-			join(repo.dir, ".git/lapdog/logs", sha.slice(0, 7), "kept.log"),
-			"utf8",
+		const log = await (await createLocalStore(repo.dir)).readCheckLog(
+			sha,
+			"kept",
 		);
 		expect(log).toBe(`kept-output\nlapdog: copy of app kept in ${keptCwd}\n`);
 		expect(result.stdout).toContain(`lapdog: copy of app kept in ${keptCwd}`);
@@ -2150,12 +2155,9 @@ exec ${REAL_GIT} "$@"
 		git(["worktree", "add", "-qb", "linked-branch", linked], root.dir);
 		const result = runChecks({ ...root, dir: linked });
 		expect(result.status).toBe(0);
-		const gitDir = await resolveGitDir(linked);
 		expect(
-			existsSync(
-				join(gitDir, "lapdog", "logs", root.sha.slice(0, 7), "unit.log"),
-			),
-		).toBe(true);
+			await (await createLocalStore(root.dir)).readCheckLog(root.sha, "unit"),
+		).toContain("linked");
 	});
 
 	test("uploads logs automatically or through share, keeping temporary credentials private", async () => {

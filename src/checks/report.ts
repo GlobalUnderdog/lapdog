@@ -53,8 +53,14 @@ function reuseNote(
 
 export async function printFailurePreviews(
 	results: Result[],
-	store: Store,
+	store: Store & {
+		checkLogPath?: (
+			commit: string,
+			name: string,
+		) => Promise<string | undefined>;
+	},
 	sha: string,
+	localPaths?: ReadonlyMap<string, string>,
 ): Promise<void> {
 	for (const result of results) {
 		const reused = result.status === "reused";
@@ -75,8 +81,11 @@ export async function printFailurePreviews(
 		} else {
 			console.log(`\n${result.check.name} output:\n${log}`);
 		}
-		console.log(
-			`full log: .git/lapdog/logs/${sha.slice(0, 7)}/${result.check.name}.log`,
-		);
+		const path = reused
+			? await store.checkLogPath?.(sha, result.check.name)
+			: localPaths?.get(result.check.name);
+		if (path) console.log(`full log: ${path}`);
+		else if (reused && result.stored.targetUrl)
+			console.log(`${result.check.name} result: ${result.stored.targetUrl}`);
 	}
 }
