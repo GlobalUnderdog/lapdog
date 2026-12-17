@@ -1,15 +1,14 @@
 import { ORPCError } from "@orpc/client";
 import type { Command } from "commander";
 import { type CloudClient, createCloudClient } from "../cloud/client.js";
+import { CloudStore } from "../cloud/cloud-store.js";
 import { RepoSchema, ShaSchema } from "../cloud/contract.js";
-import { uploadChecks } from "../cloud/upload.js";
-import { SHA256_SKIP_WARNING, uploadRun } from "../cloud/upload-run.js";
-import { uploadScreens } from "../cloud/upload-screens.js";
+import { SHA256_SKIP_WARNING } from "../cloud/upload-run.js";
 import { renderShareMarkdown, type ShareBadgeRecord } from "../core/comment.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
 import { headBranch, resolveCommit } from "../lib/clis/git.js";
 import { repoSlug } from "../lib/git.js";
-import { localResults, readLog } from "../lib/share-store.js";
+import { createLocalStore } from "../lib/local-store.js";
 import { formatUploadSummary, selectRunsToUpload } from "./select-runs.js";
 
 type Link = Awaited<ReturnType<CloudClient["shares"]["list"]>>[number];
@@ -191,7 +190,10 @@ export async function publish({
 			throw new LocalError("expected a GitHub origin");
 		});
 	const branch = await headBranch(cwd);
-	const local = await localResults(commit).catch(() => {
+	const localStore = await createLocalStore(cwd).catch(() => {
+		throw new LocalError("could not read local results");
+	});
+	const local = await localStore.readCommit(commit).catch(() => {
 		throw new LocalError("could not read local results");
 	});
 	const apiUrl = resolveApiUrl();
@@ -237,6 +239,7 @@ export async function publish({
 			throw new Refused("could not upload results");
 		},
 	};
+	const cloudStore = new CloudStore({ deps });
 	let uploadedRunId: string | undefined;
 	let uploadedScreensId: string | undefined;
 	try {
@@ -256,38 +259,49 @@ export async function publish({
 				}),
 			);
 		if (checks.length > 0) {
-			const res = await uploadChecks(
-				{
-					repo,
-					branch,
-					sha: commit,
-					posts: checks.map((c) => c.post),
-					logs: await Promise.all(
-						checks.map(async (c) => ({
-							check: { name: c.name },
-							log: await readLog(c.path),
-						})),
-					),
-				},
-				deps,
-			);
-			uploadedRunId = res?.id;
+			const res = await cloudStore.writeChecks({
+				repo,
+				branch,
+				sha: commit,
+				posts: checks.map((c) => c.post),
+				logs: await Promise.all(
+					checks.map(async (c) => ({
+						name: c.name,
+						log: await localStore.readCheckLog(commit, c.name),
+					})),
+				),
+			});
+			uploadedRunId = res.id;
 		}
 		for (const r of runs) {
-			await uploadRun(
-				{
-					repo,
-					branch,
-					localId: r.id,
-					record: r.record,
-					log: r.path ? await readLog(r.path) : undefined,
-				},
-				deps,
-			);
+			const log = r.hasLog
+				? await localStore.readRunLog(commit, r.id)
+				: undefined;
+			await cloudStore.writeRun({
+				repo,
+				branch,
+				localId: r.id,
+				record: r.record,
+				files:
+					log === undefined
+						? []
+						: [
+								{
+									name: "output.log",
+									bytes: Buffer.from(log, "utf8"),
+									mediaType: "text/plain",
+								},
+							],
+			});
 		}
-		if (screens) {
-			const res = await uploadScreens({ ...screens, repo, branch }, deps);
-			uploadedScreensId = res?.id;
+		if (screens?.outDir) {
+			const res = await cloudStore.writeScreens({
+				...screens,
+				outDir: screens.outDir,
+				repo,
+				branch,
+			});
+			uploadedScreensId = res.id;
 		}
 	} catch (error) {
 		if (auth && !reused)

@@ -61,7 +61,7 @@ export async function pushBranch(
 }
 
 async function worktreeGit(args: string[], cwd: string): Promise<string> {
-	const { stdout } = await executeFile("git", args, { cwd });
+	const { stdout } = await executeFile("git", args, { cwd, env: safeEnv });
 	return stdout.trimEnd();
 }
 

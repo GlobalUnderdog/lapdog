@@ -27,13 +27,25 @@ const record: RunRecord = {
 	durationMs: 1,
 };
 
-test("rejects unsupported record versions before replay", () => {
+test("rejects unsupported record versions before replay", async () => {
 	const store = {
-		latest: () => ({ id: "abc", record: { ...record, version: 2 } }),
-		forCommit: () => [],
-		write: vi.fn(),
+		latestRun: vi.fn().mockResolvedValue({
+			id: "abc",
+			record: { ...record, version: 2 } as unknown as RunRecord,
+		}),
+		listRuns: vi.fn().mockResolvedValue([]),
+		readRunLog: vi.fn().mockResolvedValue(undefined),
+		writeRun: vi.fn(),
+		listChecks: vi.fn().mockResolvedValue({ checks: [], notRun: [] }),
+		readCheckLog: vi.fn().mockResolvedValue(undefined),
+		writeChecks: vi.fn(),
+		readScreens: vi.fn().mockResolvedValue(undefined),
+		writeScreens: vi.fn(),
+		readCommit: vi.fn(),
 	};
-	expect(() => latestRecord(store, record.commit, record.name)).toThrow();
+	await expect(
+		latestRecord(store, record.commit, record.name),
+	).rejects.toThrow();
 });
 
 function fixture(previous?: RunRecord) {
@@ -49,14 +61,22 @@ function fixture(previous?: RunRecord) {
 		statuses: vi.fn().mockResolvedValue(new Map()),
 		execute: vi.fn().mockResolvedValue({ exitCode: 0, files: [] }),
 		store: {
-			write: vi.fn().mockReturnValue("new"),
-			forCommit: vi.fn().mockReturnValue([]),
-			latest: vi
+			writeRun: vi.fn().mockResolvedValue({ id: "new" }),
+			listRuns: vi.fn().mockResolvedValue([]),
+			readRunLog: vi.fn().mockResolvedValue(undefined),
+			latestRun: vi
 				.fn()
-				.mockReturnValue(previous && { id: "abc", record: previous }),
+				.mockResolvedValue(previous && { id: "abc", record: previous }),
+			listChecks: vi.fn().mockResolvedValue({ checks: [], notRun: [] }),
+			readCheckLog: vi.fn().mockResolvedValue(undefined),
+			writeChecks: vi.fn().mockResolvedValue({}),
+			readScreens: vi.fn().mockResolvedValue(undefined),
+			writeScreens: vi.fn().mockResolvedValue({}),
+			readCommit: vi
+				.fn()
+				.mockResolvedValue({ checks: [], notRun: [], runs: [] }),
 		},
 		postStatus: vi.fn().mockResolvedValue(undefined),
-		upload: vi.fn().mockResolvedValue(undefined),
 		repo: vi.fn().mockResolvedValue("sam/parser"),
 		commit: vi.fn().mockResolvedValue(record.commit),
 		log: vi.fn(),
@@ -72,7 +92,11 @@ test("uses the injected clock, command, store and status ports", async () => {
 		status: true,
 	});
 	expect(result).toEqual({ ...record, durationMs: 2000 });
-	expect(ports.store.write).toHaveBeenCalledWith(result, []);
+	expect(ports.store.writeRun).toHaveBeenCalledWith({
+		record: result,
+		files: [],
+		noUpload: undefined,
+	});
 	expect(ports.postStatus.mock.calls).toEqual([
 		[
 			{
@@ -132,10 +156,7 @@ test.each([
 				undefined,
 			);
 		}
-		expect(ports.store.write).toHaveBeenCalledTimes(
-			action === "run" || action === "compare" ? 1 : 0,
-		);
-		expect(ports.upload).toHaveBeenCalledTimes(
+		expect(ports.store.writeRun).toHaveBeenCalledTimes(
 			action === "run" || action === "compare" ? 1 : 0,
 		);
 		expect(

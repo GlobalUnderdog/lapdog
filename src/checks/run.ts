@@ -1,8 +1,7 @@
 import { appendFileSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative, resolve } from "node:path";
 import process from "node:process";
-import { uploadChecks } from "../cloud/upload.js";
 import type { Ports } from "../core/ports.js";
 import {
 	pendingStatus,
@@ -10,6 +9,7 @@ import {
 	statusContext,
 } from "../core/status.js";
 import { type Check, loadChecks } from "../lib/check-config.js";
+import { createCLIStore } from "../lib/cli-store.js";
 import {
 	buildActArgs,
 	checkAct,
@@ -28,13 +28,7 @@ import {
 	killInFlightCommands,
 	waitForInFlightCommands,
 } from "../lib/clis/process.js";
-import {
-	changedFiles,
-	dirtyTreeMessage,
-	push,
-	repoSlug,
-	resolveGitDir,
-} from "../lib/git.js";
+import { changedFiles, dirtyTreeMessage, push, repoSlug } from "../lib/git.js";
 import { postStatus, statuses } from "../lib/github.js";
 import { lockAndReExec } from "../lib/lock.js";
 import { postPrComment } from "../lib/pr-comment.js";
@@ -435,48 +429,6 @@ async function runWorkflowWithAct(
 	}
 }
 
-async function writeRunLogs(
-	logDir: string,
-	sha: string,
-	result: ReturnType<typeof outcome>,
-	workflow?: WorkflowSource,
-): Promise<void> {
-	for (const log of result.logs) {
-		const logPath = join(logDir, `${log.check.name}.log`);
-		await mkdir(dirname(logPath), { recursive: true });
-		await writeFile(logPath, log.log ?? "");
-		const post = result.posts.find(
-			(p) => p.context === statusContext(log.check.name),
-		);
-		if (post) {
-			await writeFile(
-				join(logDir, `${log.check.name}.json`),
-				JSON.stringify({ sha, post }),
-			);
-		}
-	}
-	if (workflow) {
-		const notRunPath = join(
-			logDir,
-			workflow.scanned.workflowFile,
-			"not-run.json",
-		);
-		if (result.notRun.length > 0) {
-			await mkdir(dirname(notRunPath), { recursive: true });
-			await writeFile(
-				notRunPath,
-				JSON.stringify({
-					sha,
-					workflowFile: workflow.scanned.workflowFile,
-					notRun: result.notRun.map(({ job, reason }) => ({ job, reason })),
-				}),
-			);
-		} else {
-			await rm(notRunPath, { force: true }).catch(() => undefined);
-		}
-	}
-}
-
 type Options = {
 	fromWorkflow?: string;
 	force: boolean;
@@ -547,8 +499,7 @@ export async function runChecks(options: Options, ports: Ports) {
 					`${check.name}  latest status on GitHub is ${status.state} (${status.description}); running it again`,
 				);
 		}
-		const gitDir = await resolveGitDir();
-		const logDir = join(gitDir, "lapdog", "logs", info.sha.slice(0, 7));
+		const store = await createCLIStore();
 		if (state.stop.signal.aborted) return;
 		const { results: ran, announceFailures } = info.workflow
 			? await runWorkflowWithAct(
@@ -574,10 +525,24 @@ export async function runChecks(options: Options, ports: Ports) {
 			info.sha,
 			info.workflow?.scanned.notRun ?? [],
 		);
-		await writeRunLogs(logDir, info.sha, result, info.workflow);
+		const checkWritePayload = {
+			sha: info.sha,
+			branch: info.branch,
+			posts: result.posts,
+			logs: result.logs.map((entry) => ({
+				name: entry.check.name,
+				log: entry.log,
+			})),
+			notRun: info.workflow
+				? {
+						workflowFile: info.workflow.scanned.workflowFile,
+						entries: result.notRun.map(({ job, reason }) => ({ job, reason })),
+					}
+				: undefined,
+		};
 		let exitCode = result.exitCode;
 		printCheckResults(result.results, result.width, ports.now(), result.notRun);
-		await printFailurePreviews(result.results, logDir, info.sha);
+		await printFailurePreviews(result.results, store, info.sha);
 		if (result.message === undefined) {
 			const run = state;
 			const posts = await Promise.all(
@@ -594,27 +559,22 @@ export async function runChecks(options: Options, ports: Ports) {
 			if (summary.message !== undefined) console.log(summary.message);
 			exitCode = summary.exitCode;
 			if (!state.stop.signal.aborted) {
-				try {
-					const uploaded = await uploadChecks({
-						repo,
-						sha: info.sha,
-						branch: info.branch,
-						posts: result.posts,
-						logs: result.logs,
-						noUpload: options.noUpload,
-					});
-					if (uploaded) {
-						await Promise.all(
-							result.posts.map((post) =>
-								postStatus({ ...post, targetUrl: uploaded.url }, info.sha),
-							),
-						);
-					}
-				} catch {
-					/* upload failures never change the exit code */
+				const written = await store.writeChecks({
+					...checkWritePayload,
+					repo,
+					noUpload: options.noUpload,
+				});
+				if (written.url) {
+					await Promise.all(
+						result.posts.map((post) =>
+							postStatus({ ...post, targetUrl: written.url }, info.sha),
+						),
+					);
 				}
 				try {
-					const comment = await postPrComment(repo, info.branch, info.sha);
+					const comment = await postPrComment(repo, info.branch, info.sha, {
+						store,
+					});
 					if (comment) {
 						console.log(`updated the lapdog comment on ${repo}#${comment.pr}`);
 					} else {
@@ -629,6 +589,10 @@ export async function runChecks(options: Options, ports: Ports) {
 				}
 			}
 		} else {
+			await store.writeChecks({
+				...checkWritePayload,
+				noUpload: true,
+			});
 			state.phase = "done";
 			console.log(result.message);
 		}

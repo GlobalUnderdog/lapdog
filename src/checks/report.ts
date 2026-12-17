@@ -1,5 +1,4 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import type { Store } from "../core/store.js";
 import { elapsedSince } from "../lib/elapsed.js";
 import type { Result } from "./checks.js";
 import type { NotRunJob } from "./workflow-scan.js";
@@ -54,16 +53,15 @@ function reuseNote(
 
 export async function printFailurePreviews(
 	results: Result[],
-	logDir: string,
+	store: Store,
 	sha: string,
 ): Promise<void> {
 	for (const result of results) {
 		const reused = result.status === "reused";
 		const status = reused ? result.outcome.status : result.status;
 		if (status !== "failed" && status !== "error") continue;
-		const path = join(logDir, `${result.check.name}.log`);
 		const log = reused
-			? await readFile(path, "utf8").catch(() => undefined)
+			? await store.readCheckLog(sha, result.check.name).catch(() => undefined)
 			: result.log;
 		if (log === undefined) {
 			if (reused && result.stored.targetUrl)

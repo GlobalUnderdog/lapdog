@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { uploadScreens } from "../cloud/upload-screens.js";
 import type { Ports } from "../core/ports.js";
+import { createCLIStore } from "../lib/cli-store.js";
 import { findPullRequest } from "../lib/clis/gh.js";
 import * as git from "../lib/clis/git.js";
 import { runNodeCli } from "../lib/clis/process.js";
@@ -244,27 +244,18 @@ export async function runScreens(options: Options, _ports: Ports) {
 		note = "Skipped capture because no watched files changed.";
 	}
 
-	// Keep the latest comparison independent of the user-selected output directory.
-	const snapshot = join(
-		await git.resolveGitDir(repo),
-		"lapdog",
-		"screens",
-		head,
-	);
-	await mkdir(snapshot, { recursive: true });
-	for (const story of results)
-		for (const { file } of story.images)
-			await copyFile(join(outDir, file), join(snapshot, file));
-	await writeFile(
-		join(snapshot, "report.json"),
-		JSON.stringify({
-			baseSha: base,
-			headSha: head,
-			note,
-			storybookConfig: storybook.config,
-			results,
-		}),
-	);
+	const store = await createCLIStore({ cwd: repo });
+	const written = await store.writeScreens({
+		repo: github ? `${github.owner}/${github.name}` : undefined,
+		branch: branch || undefined,
+		baseSha: base,
+		headSha: head,
+		note,
+		storybookConfig: storybook.config,
+		results,
+		outDir,
+		noUpload: !(github && pr) || options.upload === false,
+	});
 	if (!(github && pr)) {
 		await mkdir(outDir, { recursive: true });
 		const report = join(outDir, "comment.md");
@@ -276,23 +267,13 @@ export async function runScreens(options: Options, _ports: Ports) {
 		return;
 	}
 
-	const uploaded = await uploadScreens({
-		repo: `${github.owner}/${github.name}`,
-		branch,
-		baseSha: base,
-		headSha: head,
-		results,
-		outDir,
-		note,
-		noUpload: options.upload === false,
-	});
 	const comment = await publishReport(github, pr, {
-		cloudUrl: uploaded?.url,
+		cloudUrl: written.url,
 		base,
 		head,
 		results,
 		outDir,
-		snapshotDir: snapshot,
+		store,
 		storybookConfig: storybook.config,
 		note,
 	});

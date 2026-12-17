@@ -4,8 +4,9 @@ import {
 	LAPDOG_COMMENT_MARKER,
 	renderEmojiComment,
 } from "../core/comment.js";
+import type { CommitRecords, Store } from "../core/store.js";
+import { createCLIStore } from "./cli-store.js";
 import { findPullRequest, type GitHubRepo, upsertComment } from "./clis/gh.js";
-import { localResults, readLog } from "./share-store.js";
 
 export function parseRepoSlug(slug: string): GitHubRepo {
 	const [owner, name] = slug.split("/");
@@ -15,51 +16,59 @@ export function parseRepoSlug(slug: string): GitHubRepo {
 	return { owner, name };
 }
 
+const emptyCommit: CommitRecords = {
+	checks: [],
+	notRun: [],
+	runs: [],
+	screens: undefined,
+};
+
 export async function buildPrComment(
 	sha: string,
 	screensOverride?: CommentScreens,
+	storeArg?: Store,
 ): Promise<string> {
-	const local = await localResults(sha).catch(() => ({
-		checks: [],
-		notRun: [],
-		runs: [],
-		screens: undefined,
-	}));
+	const store = storeArg ?? (await createCLIStore().catch(() => undefined));
+	const records = store
+		? await store.readCommit(sha).catch(() => emptyCommit)
+		: emptyCommit;
 	const checks: CommentCheck[] = await Promise.all([
-		...local.checks.map(async (c) => ({
+		...records.checks.map(async (c) => ({
 			context: c.post.context,
 			state: c.post.state,
 			description: c.post.description,
 			log:
-				c.post.state === "failure" || c.post.state === "error"
-					? await readLog(c.path).catch(() => undefined)
+				store && (c.post.state === "failure" || c.post.state === "error")
+					? await store.readCheckLog(sha, c.name).catch(() => undefined)
 					: undefined,
 		})),
-		...local.runs.map(async (r) => ({
+		...records.runs.map(async (r) => ({
 			context: r.post.context,
 			state: r.post.state,
 			description: r.post.description,
 			log:
-				r.path && (r.post.state === "failure" || r.post.state === "error")
-					? await readLog(r.path).catch(() => undefined)
+				store &&
+				r.hasLog &&
+				(r.post.state === "failure" || r.post.state === "error")
+					? await store.readRunLog(sha, r.id).catch(() => undefined)
 					: undefined,
 		})),
 	]);
 
 	let screens = screensOverride;
-	if (!screens && local.screens?.attachments) {
-		const { attachments } = local.screens;
+	if (!screens && records.screens?.attachments) {
+		const { attachments } = records.screens;
 		const config =
 			attachments.storybookConfig ??
-			local.screens.storybookConfig ??
+			records.screens.storybookConfig ??
 			".storybook";
 		screens = {
 			context: `lapdog/screens/${config}`,
-			baseSha: local.screens.baseSha,
-			headSha: local.screens.headSha,
-			note: local.screens.note,
+			baseSha: records.screens.baseSha,
+			headSha: records.screens.headSha,
+			note: records.screens.note,
 			cloudUrl: attachments.cloudUrl,
-			stories: local.screens.results.map((story) => ({
+			stories: records.screens.results.map((story) => ({
 				title: story.title,
 				name: story.name,
 				status: story.status,
@@ -74,7 +83,7 @@ export async function buildPrComment(
 	return renderEmojiComment({
 		sha,
 		checks,
-		notRun: local.notRun.length > 0 ? local.notRun : undefined,
+		notRun: records.notRun.length > 0 ? records.notRun : undefined,
 		screens,
 		marker: LAPDOG_COMMENT_MARKER,
 	});
@@ -84,12 +93,12 @@ export async function postPrComment(
 	repoSlugStr: string,
 	branch: string,
 	sha: string,
-	options?: { pr?: number; screens?: CommentScreens },
+	options?: { pr?: number; screens?: CommentScreens; store?: Store },
 ): Promise<{ pr: number; url: string } | null> {
 	const repo = parseRepoSlug(repoSlugStr);
 	const pr = options?.pr ?? findPullRequest(repo, branch);
 	if (!pr) return null;
-	const body = await buildPrComment(sha, options?.screens);
+	const body = await buildPrComment(sha, options?.screens, options?.store);
 	const url = upsertComment(repo, pr, body, LAPDOG_COMMENT_MARKER);
 	return { pr, url };
 }

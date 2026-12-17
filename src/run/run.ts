@@ -57,7 +57,7 @@ export async function run(
 		if (dirty) throw new Error(dirtyTreeMessage(dirty, "run"));
 	}
 	ports.signal.throwIfAborted();
-	const previous = latestRecord(ports.store, commit, name);
+	const previous = await latestRecord(ports.store, commit, name);
 	const given =
 		argv.length > 0
 			? { argv, cwd: relative(ports.root, ports.cwd) || "." }
@@ -144,7 +144,12 @@ async function recordRun(
 		files = executed.files;
 		signal.throwIfAborted();
 		record = completedRecord(request, start, ports.now(), executed.exitCode);
-		id = ports.store.write(record, files);
+		const written = await ports.store.writeRun({
+			record,
+			files,
+			noUpload: options.noUpload,
+		});
+		id = written.id;
 		ports.log(summary(record, id));
 	} catch (error) {
 		if (options.status)
@@ -161,12 +166,5 @@ async function recordRun(
 		throw error;
 	}
 	if (options.status) await postResult(ports, record);
-	const outputLog = files.find((file) => file.name === "output.log")?.bytes;
-	await ports.upload?.({
-		localId: id,
-		record,
-		log: outputLog,
-		noUpload: options.noUpload,
-	});
 	return record;
 }

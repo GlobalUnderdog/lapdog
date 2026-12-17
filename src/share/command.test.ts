@@ -5,16 +5,18 @@ const {
 	createTemporaryMock,
 	revokeMock,
 	uploadChecksMock,
-	localResultsMock,
-	readLogMock,
+	readCommitMock,
+	readCheckLogMock,
+	readRunLogMock,
 	resolveTokenMock,
 } = vi.hoisted(() => ({
 	createMock: vi.fn(),
 	createTemporaryMock: vi.fn(),
 	revokeMock: vi.fn(),
 	uploadChecksMock: vi.fn(),
-	localResultsMock: vi.fn(),
-	readLogMock: vi.fn(),
+	readCommitMock: vi.fn(),
+	readCheckLogMock: vi.fn(),
+	readRunLogMock: vi.fn(),
 	resolveTokenMock: vi.fn(),
 }));
 
@@ -56,9 +58,12 @@ vi.mock("../lib/git.js", () => ({
 	repoSlug: vi.fn().mockResolvedValue("acme/web"),
 }));
 
-vi.mock("../lib/share-store.js", () => ({
-	localResults: localResultsMock,
-	readLog: readLogMock,
+vi.mock("../lib/local-store.js", () => ({
+	createLocalStore: vi.fn().mockResolvedValue({
+		readCommit: readCommitMock,
+		readCheckLog: readCheckLogMock,
+		readRunLog: readRunLogMock,
+	}),
 }));
 
 import { formatShareLines, publish } from "./command.js";
@@ -127,7 +132,7 @@ describe("publish", () => {
 			token: "lpd_user",
 			source: "config",
 		});
-		localResultsMock.mockResolvedValue({
+		readCommitMock.mockResolvedValue({
 			checks: [
 				{
 					name: "lint",
@@ -136,13 +141,14 @@ describe("publish", () => {
 						state: "success",
 						description: "passed",
 					},
-					path: "/tmp/lint.log",
 				},
 			],
+			notRun: [],
 			runs: [],
 			screens: undefined,
 		});
-		readLogMock.mockResolvedValue("ok");
+		readCheckLogMock.mockResolvedValue("ok");
+		readRunLogMock.mockResolvedValue(undefined);
 		uploadChecksMock.mockResolvedValue({ id: "run_1" });
 		revokeMock.mockResolvedValue({ revokedAt: "2027-01-01T00:00:00.000Z" });
 	});

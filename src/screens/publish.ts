@@ -1,6 +1,6 @@
-import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type CommentScreens, LAPDOG_COMMENT_MARKER } from "../core/comment.js";
+import type { Store } from "../core/store.js";
 import {
 	deleteMarkerComments,
 	type GitHubRepo,
@@ -26,7 +26,7 @@ export async function publishReport(
 		head: string;
 		results: StoryResult[];
 		outDir: string;
-		snapshotDir?: string;
+		store?: Store;
 		storybookConfig?: string;
 		note?: string;
 		cloudUrl?: string;
@@ -47,16 +47,11 @@ export async function publishReport(
 		}
 	}
 	const storybookConfig = report.storybookConfig ?? ".storybook";
-	if (report.snapshotDir) {
-		await writeFile(
-			join(report.snapshotDir, "attachments.json"),
-			JSON.stringify({
-				urls: fileUrlMap,
-				cloudUrl: report.cloudUrl,
-				storybookConfig,
-			}),
-		);
-	}
+	await report.store?.writeScreenAttachments?.(head, {
+		urls: fileUrlMap,
+		cloudUrl: report.cloudUrl,
+		storybookConfig,
+	});
 	const screensSection: CommentScreens = {
 		context: `lapdog/screens/${storybookConfig}`,
 		baseSha: base,
@@ -73,7 +68,7 @@ export async function publishReport(
 			})),
 		})),
 	};
-	const body = await buildPrComment(head, screensSection);
+	const body = await buildPrComment(head, screensSection, report.store);
 	const commentUrl = upsertComment(repo, pr, body, LAPDOG_COMMENT_MARKER);
 	try {
 		deleteMarkerComments(repo, pr, LEGACY_MARKER);

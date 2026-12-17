@@ -114,6 +114,140 @@
 			}
 		},
 		{
+			"includes": ["src/lib/local-store.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
+									"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/main",
+											"**/main.*",
+											"**/auth",
+											"**/auth/**",
+											"**/checks",
+											"**/checks/**",
+											"**/run",
+											"**/run/**",
+											"**/share",
+											"**/share/**",
+											"**/screens",
+											"**/screens/**",
+											"**/summary",
+											"**/summary/**"
+										],
+										"message": "Adapters cannot import Producers or main. Move shared rules to src/core and pass policy decisions as arguments."
+									},
+									{
+										"group": [
+											"../cloud/**",
+											"./auth-store*",
+											"./auth-client*",
+											"./cli-store*"
+										],
+										"message": "LocalStore is strictly local and cannot import cloud, auth, or CLIStore modules."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/cloud/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
+									"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/main",
+											"**/main.*",
+											"**/auth",
+											"**/auth/**",
+											"**/checks",
+											"**/checks/**",
+											"**/run",
+											"**/run/**",
+											"**/share",
+											"**/share/**",
+											"**/screens",
+											"**/screens/**",
+											"**/summary",
+											"**/summary/**"
+										],
+										"message": "Adapters cannot import Producers or main. Move shared rules to src/core and pass policy decisions as arguments."
+									},
+									{
+										"group": ["../lib/local-store*", "../lib/cli-store*"],
+										"message": "CloudStore is strictly cloud and cannot import LocalStore or CLIStore."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/lib/pr-comment.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
+									"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/main",
+											"**/main.*",
+											"**/auth",
+											"**/auth/**",
+											"**/checks",
+											"**/checks/**",
+											"**/run",
+											"**/run/**",
+											"**/share",
+											"**/share/**",
+											"**/screens",
+											"**/screens/**",
+											"**/summary",
+											"**/summary/**"
+										],
+										"message": "Adapters cannot import Producers or main. Move shared rules to src/core and pass policy decisions as arguments."
+									},
+									{
+										"group": ["./local-store*", "../cloud/**"],
+										"message": "Read and write records through CLIStore (src/lib/cli-store.ts) instead of LocalStore, CloudStore, or upload helpers directly."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": [
 				"src/auth/**",
 				"src/checks/**",
@@ -146,6 +280,54 @@
 											"../auth/run*"
 										],
 										"message": "Producers never import each other or main. Move pure rules to src/core and adapters to src/lib."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"src/checks/**",
+				"src/screens/**",
+				"src/run/**",
+				"src/summary/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them.",
+									"node:child_process": "Put subprocess calls behind named operations in src/lib/clis so unit tests can mock them."
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/main",
+											"**/main.*",
+											"../checks/**",
+											"../run/**",
+											"../share/**",
+											"../screens/**",
+											"../summary/**",
+											"../auth/command*",
+											"../auth/run*"
+										],
+										"message": "Producers never import each other or main. Move pure rules to src/core and adapters to src/lib."
+									},
+									{
+										"group": [
+											"../lib/local-store*",
+											"../cloud/cloud-store*",
+											"../cloud/upload*",
+											"../cloud/client*"
+										],
+										"message": "Read and write records through CLIStore (src/lib/cli-store.ts) instead of LocalStore, CloudStore, or upload helpers directly."
 									}
 								]
 							}
@@ -221,5 +403,9 @@
 			}
 		}
 	],
-	"plugins": ["./lint/no-re-exports.grit", "./lint/no-github-outside-gh.grit"]
+	"plugins": [
+		"./lint/no-re-exports.grit",
+		"./lint/no-github-outside-gh.grit",
+		"./lint/no-direct-lapdog-dir.grit"
+	]
 }
