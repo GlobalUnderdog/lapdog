@@ -559,8 +559,10 @@ export async function runChecks(options: Options, ports: Ports) {
 			const printSummary = () => {
 				if (summary.message !== undefined) console.log(summary.message);
 			};
-			if (state.stop.signal.aborted) printSummary();
-			else {
+			if (state.stop.signal.aborted) {
+				await printFailurePreviews(result.results, store, info.sha);
+				printSummary();
+			} else {
 				// Previews come before the totals line, and still print if the write fails.
 				const written = await store
 					.writeChecks({
