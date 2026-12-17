@@ -1,12 +1,21 @@
 ---
 
 name: lapdog
-description: Runs a pull request's Checks on this machine with `lapdog checks` and posts each result to GitHub as a Commit Status. Use after committing on a PR branch in a repo with `lapdog.yml`, when a `lapdog/<check>` status failed, or when adding or changing a Check.
+description: Runs a pull request's Checks on this machine with `lapdog checks` and posts each result to GitHub as a Commit Status. Use after committing on a PR branch in a repo with `lapdog.yml`, when a `lapdog/<check>` status failed, or when setting up Lapdog in a repo or adding or changing a Check.
 ---
 
 # lapdog
 
 `lapdog checks` pushes the current branch, runs every Check in `lapdog.yml`, and posts one Commit Status, `lapdog/<check>`, per Check to the pushed commit. It is installed as a dev dependency, so run it through the package manager: `pnpm exec lapdog checks` or `npx lapdog checks`.
+
+## Set up a repo
+
+Finish all of these after installing Lapdog, without waiting to be asked:
+
+1. Write `lapdog.yml`, or complete the one already there: one Check for each command the pull request jobs in `.github/workflows` run, using the scripts in `package.json`. See [Add or change a Check](#add-or-change-a-check).
+2. Commit it with the other setup changes on a feature branch.
+3. Run `lapdog checks` and fix what fails until it exits 0.
+4. Tell the user which workflow commands have no Check.
 
 ## Run after each commit
 

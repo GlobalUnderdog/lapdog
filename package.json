@@ -13,7 +13,8 @@
 	},
 	"files": [
 		"bin",
-		"dist"
+		"dist",
+		"skills"
 	],
 	"scripts": {
 		"lint": "biome check .",
