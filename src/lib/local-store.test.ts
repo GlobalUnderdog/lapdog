@@ -280,3 +280,13 @@ test("concurrent initial writes migrate once and failed batches roll back all ro
 	db.$client.close();
 	await Promise.all(stores.map((store) => store.close()));
 });
+
+test("refuses a database migrated by a newer lapdog", async () => {
+	const dir = join(folder(), "lapdog");
+	const db = await openDatabase(dir);
+	await db.$client.execute(
+		"insert into __drizzle_migrations (hash, created_at) values ('future', 9999999999999)",
+	);
+	db.$client.close();
+	await expect(openDatabase(dir)).rejects.toThrow(/newer lapdog/);
+});

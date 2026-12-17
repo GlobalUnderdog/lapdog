@@ -47,7 +47,7 @@ Next:
 
 ## Local Store
 
-All worktrees share `$(git rev-parse --git-common-dir)/lapdog/`. In a regular checkout this is `.git/lapdog/`. Lapdog opens `lapdog.db` in SQLite WAL mode and applies pending migrations. Use read-only queries for inspection. External writes are unsupported. During development the schema may change without a data migration.
+All worktrees share `$(git rev-parse --git-common-dir)/lapdog/`. In a regular checkout this is `.git/lapdog/`. Lapdog opens `lapdog.db` in SQLite WAL mode and applies pending migrations. A lapdog older than the database stops with an error, so upgrade it in that worktree. Use read-only queries for inspection. External writes are unsupported. During development the schema may change without a data migration.
 
 **Upgrade note.** Lapdog ignores the earlier JSON layouts. Delete the old `runs/`, `logs/` and `screens/` directories under each Git directory's `lapdog/` once you've saved anything you need.
 
