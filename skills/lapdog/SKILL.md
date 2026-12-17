@@ -28,7 +28,7 @@ Exit 0 means every Check passed. Wait for the Run to finish: it exits once every
 
 ## Fix a failed Check
 
-1. Read the failure preview on stdout, or the full log it names: `.git/lapdog/logs/<sha>/<check>.log`.
+1. Read the failure preview on stdout, or the full log it names: `.git/lapdog/attachments/checks/<id>/<check>.log`.
 2. Fix the code and commit. A new commit is a new SHA, so every Check runs again.
 3. Run `lapdog checks` again, or `lapdog checks --only <check>` to run that Check and the Checks it depends on.
 

@@ -542,7 +542,7 @@ export async function runChecks(options: Options, ports: Ports) {
 		};
 		let exitCode = result.exitCode;
 		printCheckResults(result.results, result.width, ports.now(), result.notRun);
-		await printFailurePreviews(result.results, store, info.sha);
+
 		if (result.message === undefined) {
 			const run = state;
 			const posts = await Promise.all(
@@ -564,6 +564,12 @@ export async function runChecks(options: Options, ports: Ports) {
 					repo,
 					noUpload: options.noUpload,
 				});
+				await printFailurePreviews(
+					result.results,
+					store,
+					info.sha,
+					written.localPaths,
+				);
 				if (written.url) {
 					await Promise.all(
 						result.posts.map((post) =>
@@ -594,6 +600,7 @@ export async function runChecks(options: Options, ports: Ports) {
 				noUpload: true,
 			});
 			state.phase = "done";
+			await printFailurePreviews(result.results, store, info.sha);
 			console.log(result.message);
 		}
 		if (state.stop.signal.aborted) process.exit(130);

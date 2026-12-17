@@ -1,7 +1,13 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
 	"files": {
-		"includes": ["**", "!**/dist", "!**/node_modules", "!**/.vitest"]
+		"includes": [
+			"**",
+			"!**/dist",
+			"!**/node_modules",
+			"!**/.vitest",
+			"!drizzle/meta"
+		]
 	},
 	"formatter": {
 		"enabled": true

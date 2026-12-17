@@ -113,11 +113,11 @@ describe("upload-transport", () => {
 		reportUploadError(err, {
 			action: "could not upload log",
 			itemLabel: "logs",
-			localLocation: "it is in .git/lapdog/runs/abc/",
+			localLocation: "it is in .git/lapdog/attachments/run/abc/output.log",
 			stderr,
 		});
 		expect(stderr).toHaveBeenLastCalledWith(
-			"warning: could not upload log (offline); it is in .git/lapdog/runs/abc/",
+			"warning: could not upload log (offline); it is in .git/lapdog/attachments/run/abc/output.log",
 		);
 	});
 

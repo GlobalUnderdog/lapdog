@@ -45,6 +45,36 @@ Next:
 - With no matching script, it writes no file and prints the workflow commands.
 - `--install-skill` writes the skill for Claude Code and Codex, replacing an older copy.
 
+## Local Store
+
+All worktrees share `$(git rev-parse --git-common-dir)/lapdog/`. In a regular checkout this is `.git/lapdog/`. Lapdog opens `lapdog.db` in SQLite WAL mode and applies pending migrations. Use read-only queries for inspection. External writes are unsupported. During development the schema may change without a data migration.
+
+**Upgrade note.** Lapdog ignores the earlier JSON layouts. Delete the old `runs/`, `logs/` and `screens/` directories under each Git directory's `lapdog/` once you've saved anything you need.
+
+Each run has an `id`, a nullable `branch` (null for detached HEAD) and a `created_at` timestamp. Timestamps are Unix milliseconds. Status `state` is `success`, `failure`, `error` or `pending`. Commits use full SHAs.
+
+| Table          | Local columns and meaning                                                                                                                                                                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check_run`    | `sha` identifies the commit. Optional `not_run` JSON contains `workflowFile` and `entries` with `job` and `reason`. The latest entries per workflow replace earlier ones, including an empty list.                                                                                           |
+| `check_result` | `run_id` references the Check run. Each `name` has a `state`, a status `description` and an optional `log_artifact_id`. Reruns retain earlier results.                                                                                                                                       |
+| `command_run`  | The 10-hex-digit `id` identifies a command on `sha`. Replay uses `name`, JSON argument array `argv` and repository-relative `cwd`. Results include `state`, `description`, `outcome` (passed, failed or timed-out), `exit_code`, `duration_ms`, `started_at` and optional `log_artifact_id`. |
+| `screen_run`   | `base_sha` and `head_sha` identify the comparison. `note` and `storybook_config` describe the report.                                                                                                                                                                                        |
+| `screen_story` | `screen_run_id`, `story_id`, `title`, `name`, `status` (changed, added or removed) and optional `before_artifact_id`, `after_artifact_id` and `diff_artifact_id` identify each story and its images.                                                                                         |
+| `artifact`     | Each file has an `id`, `pathname`, `content_type`, `size_bytes` and `created_at`. Artifact references point to this table's `id`.                                                                                                                                                            |
+
+Paths in `artifact.pathname` are relative to `attachments/` beside the database. Check logs live in `checks/<id>/<name>.log`, including workflow subdirectories. Command output and extra files live in `run/<id>/`, with the log named `output.log`. Story PNGs live in `screens/<id>/`.
+
+To list every Check result on HEAD, newest first, run
+
+```sh
+sqlite3 -readonly "$(git rev-parse --git-common-dir)/lapdog/lapdog.db" "
+  select r.name, r.state, r.description, a.pathname
+  from check_result r join check_run c on c.id = r.run_id
+  left join artifact a on a.id = r.log_artifact_id
+  where c.sha = '$(git rev-parse HEAD)'
+  order by c.created_at desc, c.id desc"
+```
+
 ## `lapdog run`
 
 Record a one-off command, look up its result by commit and name, or repeat it with `--force`.
@@ -66,7 +96,7 @@ matches 4ab31c2: passed
 
 Running at HEAD requires a clean tree. A different commit runs in a temporary detached worktree with only committed files, so you may need to install dependencies. Without arguments, supply `--name` to look up the latest Record or replay its command with `--force`. With arguments, the name defaults to the command name and its arguments up to the first flag. Changing the arguments or repository-relative working directory runs a new command. `--force` compares the new outcome with the previous Record when one exists. Set environment variables and timeouts again when replaying.
 
-Records live in `.git/lapdog/runs/<id>/` and include the command, commit, outcome, duration, and output log. Write extra files to `$LAPDOG_ATTACH_DIR` to collect them as Attachments. `--status` posts `lapdog/run/<name>` to GitHub. For a reused Record, it posts the final result only if the latest GitHub status differs. When signed in (`lapdog auth login`), a fresh run also uploads its Record and output log (up to 10 MB) unless `--no-upload` is passed; a reused result is not uploaded. Upload failures warn on stderr and never change the exit code.
+Records live in `.git/lapdog/lapdog.db` and include the command, commit, outcome, duration, and output log. Write extra files to `$LAPDOG_ATTACH_DIR` to collect them as Attachments. `--status` posts `lapdog/run/<name>` to GitHub. For a reused Record, it posts the final result only if the latest GitHub status differs. When signed in (`lapdog auth login`), a fresh run also uploads its Record and output log (up to 10 MB) unless `--no-upload` is passed; a reused result is not uploaded. Upload failures warn on stderr and never change the exit code.
 
 The exit code follows the command. A timeout exits 124, and lapdog errors exit 2. Ctrl-C during execution exits 130, writes no Record, and changes a pending status to `error`.
 
@@ -126,7 +156,7 @@ error: lapdog.yml: checks must be a list; see usage.md for the list form
 
 - **stdout:** one line per Check — passed, failed, skipped, or blocked — a preview of each failed Check's output, and a totals line. The line shapes are stable: new fields may be added, and existing ones are never renamed or removed.
 - **stderr:** progress (`pushing…`, `running unit…`) and errors.
-- **Logs:** every Check's full output is saved to `.git/lapdog/logs/<sha>/<check>.log` and is never committed. When logged in (`lapdog auth login`), `lapdog checks` also uploads the Run and its logs (kept for 30 days, up to 10 MB per log) unless `--no-upload` is passed.
+- **Logs:** every Check's full output is saved to `.git/lapdog/attachments/checks/<id>/<check>.log` and is never committed. When logged in (`lapdog auth login`), `lapdog checks` also uploads the Run and its logs (kept for 30 days, up to 10 MB per log) unless `--no-upload` is passed.
 
 The Runner never prompts. If `git push` would ask for credentials, it fails at once with an error instead.
 
@@ -158,7 +188,7 @@ posted 3 Commit Statuses to rin/parser a41e0d7; all 3 Checks passed, 2 not run
 
 - **Preflight:** requires a Clean Tree, `gh` auth, `docker info`, and `act >= 0.2.99`. Missing `docker` or `act` exits 1 with an install hint before pushing or posting. Required Docker images (`catthehacker/ubuntu:act-latest` and any `services:`/`container:` images) are pulled before any Check starts.
 - **Scan:** lapdog parses the workflow YAML before running `act`. Jobs that use macOS or Windows runners (directly, in an array, or via a matrix), reference `secrets.X` other than `GITHUB_TOKEN`, exclude forks in `if:`, or `needs:` a Not Run job are marked `not run` with a reason and removed from the trimmed workflow copy.
-- **Naming:** runnable jobs are named `<workflow file>/<job id>` and post `lapdog/<workflow file>/<job id>`. Logs go to `.git/lapdog/logs/<sha>/<workflow file>/<job id>.log`.
+- **Naming:** runnable jobs are named `<workflow file>/<job id>` and post `lapdog/<workflow file>/<job id>`. Logs go to `.git/lapdog/attachments/checks/<id>/<workflow file>/<job id>.log`.
 - **Not Run:** Not Run jobs post no Commit Status and do not change the exit code. Their reasons are saved locally and shown in PR comments and `lapdog share --markdown`.
 - **Single act process:** one `act` process runs all planned jobs against a trimmed copy of the workflow in `/tmp/lapdog/<repo>` (deleted after the Run), with `--container-daemon-socket -` and no `GITHUB_TOKEN`. `--jobs` maps to `act --concurrent-jobs`, `--only` and reuse work identically to `lapdog.yml`, and jobs without `timeout-minutes` default to 30 minutes.
 
@@ -179,7 +209,7 @@ build      passed  52s
 unit output (last 1,500 of 8,432 chars):
  FAIL  src/login.test.ts > rejects empty password
    expected 400, received 200
-full log: .git/lapdog/logs/3f9c2ab/unit.log
+full log: .git/lapdog/attachments/checks/58601060-362c-4a2a-a1a3-f193fd920e0e/unit.log
 
 posted 4 Commit Statuses to 3f9c2ab; 1 of 4 Checks failed
 $ echo $?
@@ -216,7 +246,7 @@ build      blocked  depends on unit
 unit output (last 1,500 of 8,432 chars):
  FAIL  src/login.test.ts > rejects empty password
    expected 400, received 200
-full log: .git/lapdog/logs/3f9c2ab/unit.log
+full log: .git/lapdog/attachments/checks/58601060-362c-4a2a-a1a3-f193fd920e0e/unit.log
 
 posted 4 Commit Statuses to 3f9c2ab; 2 of 4 Checks failed
 $ echo $?
@@ -324,8 +354,8 @@ Each error is one line naming what failed, followed by the command that fixes it
 | Lock folder not writable            | `error: cannot create the folder for the lock file <path>; set --lock or LAPDOG_LOCK to a writable path`     | 1         |
 | Extra argument                      | `error: too many arguments for 'checks'. Expected 0 arguments but got 1: unit.`                              | 2         |
 | Upload login expired (401)          | `warning: lapdog login expired; run lapdog auth login to upload logs` (stderr)                               | unchanged |
-| Upload failed                       | `warning: could not upload logs (<reason>); they are in .git/lapdog/logs/<sha7>/` (stderr)                   | unchanged |
-| One or more log PUTs failed         | `warning: could not upload logs for <checks>; they are in .git/lapdog/logs/<sha7>/` (stderr)                 | unchanged |
+| Upload failed                       | `warning: could not upload logs (<reason>); local logs: <paths>` (stderr)                                    | unchanged |
+| One or more log PUTs failed         | `warning: could not upload logs for <checks>; local logs: <paths>` (stderr)                                  | unchanged |
 
 The Runner never force-pushes. A rejected push is the Author's to resolve.
 
@@ -358,7 +388,7 @@ A Check with depends_on starts once its dependencies have passed; one whose
 dependency failed is blocked and reports what it depends on. A Check with
 run_if_changed runs only when changed files match its GitHub Actions-style globs;
 use ! patterns for exclusions. Prints one line
-per Check in config order; logs go to .git/lapdog/logs/<sha>/.
+per Check in config order; logs go to .git/lapdog/attachments/checks/<id>/.
 
 Options:
   --from-workflow <path>  run jobs from a GitHub Actions workflow file

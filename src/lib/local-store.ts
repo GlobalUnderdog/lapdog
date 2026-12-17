@@ -1,366 +1,363 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
 import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import {
-	copyFile,
-	mkdir,
-	readdir,
-	readFile,
-	rm,
-	writeFile,
-} from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { z } from "zod";
-import {
-	type RunRecord,
-	runRecord,
-	runResultPost,
-} from "../core/run-record.js";
-import { type StatusPost, statusContext } from "../core/status.js";
+	and,
+	desc,
+	eq,
+	getTableColumns,
+	isNotNull,
+	like,
+	sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
+import { runResultPost } from "../core/run-record.js";
+
 import type {
-	CommitRecords,
 	Store,
-	StoredCheck,
-	StoredNotRun,
 	StoredRun,
 	StoredScreens,
 	WriteChecksInput,
-	WriteChecksResult,
 	WriteRunInput,
-	WriteRunResult,
 	WriteScreensInput,
-	WriteScreensResult,
 } from "../core/store.js";
 import * as git from "./clis/git.js";
-import { resolveGitDir } from "./git.js";
-
-async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
-	try {
-		return await read();
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		throw error;
-	}
-}
-
-const reportSchema = z.object({
-	baseSha: z.string(),
-	headSha: z.string(),
-	note: z.string().optional(),
-	storybookConfig: z.string().optional(),
-	results: z.array(
-		z.object({
-			id: z.string(),
-			title: z.string(),
-			name: z.string(),
-			status: z.enum(["Changed", "Added", "Removed"]),
-			images: z.array(
-				z.object({
-					label: z.string(),
-					file: z.string().regex(/^[\w-]+\.png$/),
-				}),
-			),
-		}),
-	),
-});
-
-const notRunFileSchema = z.object({
-	sha: z.string(),
-	notRun: z.array(
-		z.object({
-			job: z.string(),
-			reason: z.string(),
-		}),
-	),
-});
+import { stageFiles } from "./local-db/files.js";
+import {
+	imageFile,
+	notRunSchema,
+	readCheck,
+	readRun,
+	readScreenRun,
+	readStory,
+	writeCheck,
+	writeStory,
+} from "./local-db/mapping.js";
+import { openDatabase } from "./local-db/open.js";
+import {
+	artifact,
+	checkResult,
+	checkRun,
+	commandRun,
+	screenRun,
+	screenStory,
+} from "./local-db/schema.js";
 
 export interface LocalStorePaths {
 	gitDir: string;
 	commonDir?: string;
+	branch?: string;
 }
 
 export class LocalStore implements Store {
-	private readonly runsDir: string;
-	private readonly logsDir: string;
-	private readonly screensDir: string;
-
-	constructor({ gitDir, commonDir }: LocalStorePaths) {
-		this.runsDir = join(commonDir ?? gitDir, "lapdog", "runs");
-		this.logsDir = join(gitDir, "lapdog", "logs");
-		this.screensDir = join(gitDir, "lapdog", "screens");
+	private readonly root: string;
+	private readonly attachments: string;
+	private database?: ReturnType<typeof openDatabase>;
+	private readonly branch?: string;
+	constructor({ gitDir, commonDir, branch }: LocalStorePaths) {
+		this.root = join(commonDir ?? gitDir, "lapdog");
+		this.attachments = join(this.root, "attachments");
+		this.branch = branch === "HEAD" ? undefined : branch;
+	}
+	private get db() {
+		this.database ??= openDatabase(this.root);
+		return this.database;
 	}
 
-	readRunByPrefix(prefix: string): { id: string; record: unknown } {
-		const ids =
-			/^[a-f0-9]+$/.test(prefix) && existsSync(this.runsDir)
-				? readdirSync(this.runsDir).filter(
-						(id) => /^[a-f0-9]+$/.test(id) && id.startsWith(prefix),
-					)
-				: [];
-		if (ids.length === 0) throw new Error(`no record matching ${prefix}`);
-		if (ids.length > 1) throw new Error(`ambiguous record prefix ${prefix}`);
-		const id = ids[0];
-		const record: unknown = JSON.parse(
-			readFileSync(join(this.runsDir, id, "record.json"), "utf8"),
-		);
-		return { id, record };
+	async close() {
+		(await this.database)?.$client.close();
+		this.database = undefined;
 	}
 
-	private readRawRunsForCommit(
-		commit: string,
-	): Array<{ id: string; record: unknown }> {
-		const matches: Array<{ id: string; record: unknown }> = [];
-		for (const id of existsSync(this.runsDir)
-			? readdirSync(this.runsDir).sort()
-			: []) {
-			if (!/^[a-f0-9]+$/.test(id)) continue;
-			const path = join(this.runsDir, id, "record.json");
-			if (!existsSync(path)) continue;
-			const record = JSON.parse(readFileSync(path, "utf8"));
-			if (record?.commit === commit) {
-				matches.push({ id, record });
-			}
+	private logPath(pathname: string) {
+		if (
+			pathname
+				.split(/[\\/]/)
+				.some((part) => !part || part === ".." || part === ".")
+		)
+			throw new Error("invalid artifact path");
+		return relative(process.cwd(), join(this.attachments, pathname));
+	}
+
+	private async readLog(path: string | undefined) {
+		if (!path) return undefined;
+		try {
+			return await readFile(path, "utf8");
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+			throw error;
 		}
-		return matches;
 	}
 
-	latestRun(
-		commit: string,
-		name: string,
-	): Promise<{ id: string; record: RunRecord } | undefined> {
-		let latest: { id: string; record: unknown; startedAt: string } | undefined;
-		for (const { id, record } of this.readRawRunsForCommit(commit)) {
-			const candidate = record as Record<string, unknown>;
-			if (
-				candidate.name === name &&
-				typeof candidate.startedAt === "string" &&
-				(!latest ||
-					Date.parse(candidate.startedAt) >= Date.parse(latest.startedAt))
-			) {
-				latest = { id, record, startedAt: candidate.startedAt };
-			}
-		}
-		if (!latest) return Promise.resolve(undefined);
-		return Promise.resolve({
-			id: latest.id,
-			record: runRecord.parse(latest.record),
-		});
+	async readRunByPrefix(prefix: string) {
+		const rows = /^[a-f0-9]+$/.test(prefix)
+			? await (await this.db)
+					.select()
+					.from(commandRun)
+					.where(like(commandRun.id, `${prefix}%`))
+					.limit(2)
+			: [];
+		if (rows.length === 0) throw new Error(`no record matching ${prefix}`);
+		if (rows.length > 1) throw new Error(`ambiguous record prefix ${prefix}`);
+		return readRun(rows[0]);
+	}
+
+	async latestRun(commit: string, name: string) {
+		const [row] = await (await this.db)
+			.select()
+			.from(commandRun)
+			.where(and(eq(commandRun.sha, commit), eq(commandRun.name, name)))
+			.orderBy(desc(commandRun.startedAt), desc(commandRun.id))
+			.limit(1);
+		return row && readRun(row);
 	}
 
 	async listRuns(commit: string): Promise<StoredRun[]> {
-		const entries = this.readRawRunsForCommit(commit);
-		const latestByName = new Map<string, StoredRun>();
-		for (const { id, record } of entries) {
-			const parsed = runRecord.safeParse(record);
-			if (!parsed.success) continue;
-			const rec = parsed.data;
-			const prev = latestByName.get(rec.name);
-			if (prev) {
-				const prevTime = Date.parse(prev.record.startedAt);
-				const nextTime = Date.parse(rec.startedAt);
-				if (nextTime < prevTime || (nextTime === prevTime && id <= prev.id))
-					continue;
-			}
-			const outputPath = join(this.runsDir, id, "attachments", "output.log");
-			const hasLog = (await optional(() => readFile(outputPath))) !== undefined;
-			latestByName.set(rec.name, {
+		const db = await this.db;
+		const ranked = db
+			.select({
+				...getTableColumns(commandRun),
+				rank: sql<number>`row_number() over (partition by ${commandRun.name} order by ${commandRun.startedAt} desc, ${commandRun.id} desc)`.as(
+					"rank",
+				),
+			})
+			.from(commandRun)
+			.where(eq(commandRun.sha, commit))
+			.as("ranked");
+		const rows = await db
+			.select()
+			.from(ranked)
+			.leftJoin(artifact, eq(ranked.logArtifactId, artifact.id))
+			.where(eq(ranked.rank, 1))
+			.orderBy(ranked.name);
+		return rows.map(({ ranked: run, artifact: log }) => {
+			const { id, record } = readRun(run);
+			const file = log && this.logPath(log.pathname);
+			return {
 				id,
-				name: rec.name,
-				record: rec,
-				post: runResultPost(rec),
-				hasLog,
-			});
-		}
-		return [...latestByName.entries()]
-			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([, entry]) => entry);
+				record,
+				name: record.name,
+				post: runResultPost(record),
+				hasLog: !!file && existsSync(file),
+			};
+		});
 	}
 
-	async readRunLog(_commit: string, id: string): Promise<string | undefined> {
-		if (!/^[a-f0-9]+$/.test(id)) return undefined;
-		return await optional(() =>
-			readFile(join(this.runsDir, id, "attachments", "output.log"), "utf8"),
-		);
+	private async runLogPath(commit: string, id: string) {
+		const [row] = await (await this.db)
+			.select({ path: artifact.pathname })
+			.from(commandRun)
+			.innerJoin(artifact, eq(commandRun.logArtifactId, artifact.id))
+			.where(and(eq(commandRun.sha, commit), eq(commandRun.id, id)));
+		return row?.path ? this.logPath(row.path) : undefined;
 	}
 
-	writeRun(input: WriteRunInput): Promise<WriteRunResult> {
-		mkdirSync(this.runsDir, { recursive: true });
+	async runLog(commit: string, id: string) {
+		const path = await this.runLogPath(commit, id);
+		return { path, log: await this.readLog(path) };
+	}
+	async readRunLog(commit: string, id: string) {
+		return (await this.runLog(commit, id)).log;
+	}
+
+	async writeRun({ record, files, branch }: WriteRunInput) {
+		const db = await this.db;
 		const id = randomBytes(5).toString("hex");
-		const temp = mkdtempSync(join(this.runsDir, ".tmp-"));
-		try {
-			mkdirSync(join(temp, "attachments"));
-			for (const file of input.files) {
-				if (file.name.includes("/") || file.name === "..")
-					throw new Error("invalid attachment name");
-				writeFileSync(join(temp, "attachments", file.name), file.bytes, {
-					flag: "wx",
-				});
-			}
-			writeFileSync(
-				join(temp, "record.json"),
-				JSON.stringify(input.record, null, 2),
-			);
-			renameSync(temp, join(this.runsDir, id));
-			return Promise.resolve({ id });
-		} finally {
-			rmSync(temp, { recursive: true, force: true });
-		}
+		const rows = await stageFiles(this.attachments, "run", id, files);
+		const { state, description } = runResultPost(record);
+		const insert = db.insert(commandRun).values({
+			id,
+			sha: record.commit,
+			branch: branch ?? this.branch,
+			name: record.name,
+			...record.command,
+			state,
+			description,
+			outcome: record.outcome,
+			exitCode: record.exitCode,
+			durationMs: record.durationMs,
+			startedAt: new Date(record.startedAt),
+			logArtifactId: rows.get("output.log")?.id,
+		});
+		// libSQL executes each batch in one transaction on the configured connection.
+		if (rows.size > 0)
+			await db.batch([db.insert(artifact).values([...rows.values()]), insert]);
+		else await insert;
+		const log = rows.get("output.log");
+		return { id, localPath: log && this.logPath(log.pathname) };
 	}
 
-	private async collectChecksFromDir(
-		dir: string,
-		sha: string,
-		prefix: string,
-		checks: StoredCheck[],
-		notRun: StoredNotRun[],
-	): Promise<void> {
-		const entries =
-			(await optional(() => readdir(dir, { withFileTypes: true }))) ?? [];
-		entries.sort((a, b) => a.name.localeCompare(b.name));
-		for (const entry of entries) {
-			if (entry.isDirectory() && prefix === "") {
-				await this.collectChecksFromDir(
-					join(dir, entry.name),
-					sha,
-					`${entry.name}/`,
-					checks,
-					notRun,
-				);
-				continue;
-			}
-			if (!entry.isFile()) continue;
-			if (entry.name === "not-run.json") {
-				const raw = await optional(() =>
-					readFile(join(dir, entry.name), "utf8"),
-				);
-				if (!raw) continue;
-				const parsed = notRunFileSchema.safeParse(JSON.parse(raw));
-				if (parsed.success && parsed.data.sha === sha) {
-					notRun.push(...parsed.data.notRun);
-				}
-				continue;
-			}
-			if (!entry.name.endsWith(".log")) continue;
-			const baseName = entry.name.slice(0, -4);
-			const name = `${prefix}${baseName}`;
-			const context = statusContext(name);
-			const raw = await optional(() =>
-				readFile(join(dir, `${baseName}.json`), "utf8"),
-			);
-			if (!raw) continue;
-			const parsedEntry = JSON.parse(raw);
-			if (parsedEntry.sha !== sha || parsedEntry.post?.context !== context)
-				continue;
-			checks.push({
-				name,
-				post: parsedEntry.post as StatusPost,
-			});
-		}
+	async listChecks(commit: string) {
+		const db = await this.db;
+		const ranked = db
+			.select({
+				...getTableColumns(checkResult),
+				rank: sql<number>`row_number() over (partition by ${checkResult.name} order by ${checkRun.createdAt} desc, ${checkRun.id} desc)`.as(
+					"rank",
+				),
+			})
+			.from(checkRun)
+			.innerJoin(checkResult, eq(checkResult.runId, checkRun.id))
+			.where(eq(checkRun.sha, commit))
+			.as("ranked");
+		const workflow = sql`json_extract(${checkRun.notRun}, '$.workflowFile')`;
+		const skipped = db
+			.select({
+				notRun: checkRun.notRun,
+				workflow: workflow.as("workflow"),
+				rank: sql<number>`row_number() over (partition by ${workflow} order by ${checkRun.createdAt} desc, ${checkRun.id} desc)`.as(
+					"rank",
+				),
+			})
+			.from(checkRun)
+			.where(and(eq(checkRun.sha, commit), isNotNull(checkRun.notRun)))
+			.as("skipped");
+		const checks = await db
+			.select()
+			.from(ranked)
+			.where(eq(ranked.rank, 1))
+			.orderBy(ranked.name);
+		const workflows = await db
+			.select()
+			.from(skipped)
+			.where(eq(skipped.rank, 1))
+			.orderBy(sql`workflow`);
+		return {
+			checks: checks.map(readCheck),
+			notRun: workflows.flatMap(
+				(row) => notRunSchema.parse(row.notRun).entries,
+			),
+		};
 	}
 
-	async listChecks(
-		commit: string,
-	): Promise<{ checks: StoredCheck[]; notRun: StoredNotRun[] }> {
-		const dir = join(this.logsDir, commit.slice(0, 7));
-		const checks: StoredCheck[] = [];
-		const notRun: StoredNotRun[] = [];
-		await this.collectChecksFromDir(dir, commit, "", checks, notRun);
-		return { checks, notRun };
+	async checkLogPath(commit: string, name: string) {
+		const [row] = await (await this.db)
+			.select({ path: artifact.pathname })
+			.from(checkRun)
+			.innerJoin(checkResult, eq(checkResult.runId, checkRun.id))
+			.leftJoin(artifact, eq(checkResult.logArtifactId, artifact.id))
+			.where(and(eq(checkRun.sha, commit), eq(checkResult.name, name)))
+			.orderBy(desc(checkRun.createdAt), desc(checkRun.id))
+			.limit(1);
+		return row?.path ? this.logPath(row.path) : undefined;
 	}
 
-	async readCheckLog(
-		commit: string,
-		name: string,
-	): Promise<string | undefined> {
-		const logPath = join(this.logsDir, commit.slice(0, 7), `${name}.log`);
-		return await optional(() => readFile(logPath, "utf8"));
+	async checkLog(commit: string, name: string) {
+		const path = await this.checkLogPath(commit, name);
+		return { path, log: await this.readLog(path) };
+	}
+	async readCheckLog(commit: string, name: string) {
+		return (await this.checkLog(commit, name)).log;
 	}
 
-	async writeChecks(input: WriteChecksInput): Promise<WriteChecksResult> {
-		const logDir = join(this.logsDir, input.sha.slice(0, 7));
-		for (const entry of input.logs) {
-			const logPath = join(logDir, `${entry.name}.log`);
-			await mkdir(dirname(logPath), { recursive: true });
-			await writeFile(logPath, entry.log ?? "");
-			const post = input.posts.find(
-				(p) => p.context === statusContext(entry.name),
-			);
-			if (post) {
-				await writeFile(
-					join(logDir, `${entry.name}.json`),
-					JSON.stringify({ sha: input.sha, post }),
-				);
-			}
-		}
-		if (input.notRun) {
-			const notRunPath = join(
-				logDir,
-				input.notRun.workflowFile,
-				"not-run.json",
-			);
-			if (input.notRun.entries.length > 0) {
-				await mkdir(dirname(notRunPath), { recursive: true });
-				await writeFile(
-					notRunPath,
-					JSON.stringify({
-						sha: input.sha,
-						workflowFile: input.notRun.workflowFile,
-						notRun: input.notRun.entries.map(({ job, reason }) => ({
-							job,
-							reason,
-						})),
-					}),
-				);
-			} else {
-				await rm(notRunPath, { force: true }).catch(() => undefined);
-			}
-		}
-		return {};
+	async writeChecks(input: WriteChecksInput) {
+		const db = await this.db;
+		const id = randomUUID();
+		const rows = await stageFiles(
+			this.attachments,
+			"checks",
+			id,
+			input.logs.map(({ name, log }) => ({
+				name: `${name}.log`,
+				bytes: Buffer.from(log ?? ""),
+				mediaType: "text/plain",
+			})),
+		);
+		const localPaths = new Map<string, string>();
+		const results = input.posts.map((post) =>
+			writeCheck(id, post, (name) => {
+				const row = rows.get(`${name}.log`);
+				if (row) localPaths.set(name, this.logPath(row.pathname));
+				return row?.id;
+			}),
+		);
+		await db.batch([
+			db.insert(checkRun).values({
+				id,
+				sha: input.sha,
+				branch: input.branch ?? this.branch,
+				notRun: input.notRun,
+			}),
+			...[...rows.values()].map((row) => db.insert(artifact).values(row)),
+			...results.map((row) => db.insert(checkResult).values(row)),
+		]);
+		return { id, localPaths };
 	}
 
 	async readScreens(commit: string): Promise<StoredScreens | undefined> {
-		const outDir = join(this.screensDir, commit);
-		const raw = await optional(() =>
-			readFile(join(outDir, "report.json"), "utf8"),
-		);
-		if (!raw) return undefined;
-		const parsed = reportSchema.parse(JSON.parse(raw));
-		if (parsed.headSha !== commit) return undefined;
-		return { ...parsed, outDir };
+		const db = await this.db;
+		const latest = db
+			.select()
+			.from(screenRun)
+			.where(eq(screenRun.headSha, commit))
+			.orderBy(desc(screenRun.createdAt), desc(screenRun.id))
+			.limit(1)
+			.as("latest");
+		const before = alias(artifact, "before"),
+			after = alias(artifact, "after"),
+			diff = alias(artifact, "diff");
+		const rows = await db
+			.select()
+			.from(latest)
+			.leftJoin(screenStory, eq(screenStory.screenRunId, latest.id))
+			.leftJoin(before, eq(before.id, screenStory.beforeArtifactId))
+			.leftJoin(after, eq(after.id, screenStory.afterArtifactId))
+			.leftJoin(diff, eq(diff.id, screenStory.diffArtifactId))
+			.orderBy(sql`${screenStory}.rowid`);
+		if (!rows[0]) return undefined;
+		const run = readScreenRun(rows[0].latest);
+		return {
+			baseSha: run.baseSha,
+			headSha: run.headSha,
+			note: run.note ?? undefined,
+			storybookConfig: run.storybookConfig ?? undefined,
+			outDir: join(this.attachments, "screens", run.id),
+			results: rows.flatMap((row) =>
+				row.screen_story
+					? [
+							readStory(row.screen_story, [
+								row.before?.pathname ?? null,
+								row.after?.pathname ?? null,
+								row.diff?.pathname ?? null,
+							]),
+						]
+					: [],
+			),
+		};
 	}
 
-	async writeScreens(input: WriteScreensInput): Promise<WriteScreensResult> {
-		const snapshot = join(this.screensDir, input.headSha);
-		await mkdir(snapshot, { recursive: true });
-		if (resolve(input.outDir) !== resolve(snapshot)) {
-			for (const story of input.results) {
-				for (const { file } of story.images) {
-					await copyFile(join(input.outDir, file), join(snapshot, file));
-				}
-			}
-		}
-		await writeFile(
-			join(snapshot, "report.json"),
-			JSON.stringify({
-				baseSha: input.baseSha,
-				headSha: input.headSha,
-				note: input.note,
-				storybookConfig: input.storybookConfig,
-				results: input.results,
+	async writeScreens(input: WriteScreensInput) {
+		const db = await this.db;
+		const id = randomUUID();
+		const files = input.results.flatMap((story) =>
+			story.images.map(({ file }) => ({
+				name: imageFile.parse(file),
+				source: join(input.outDir, file),
+				mediaType: "image/png",
+			})),
+		);
+		const rows = await stageFiles(this.attachments, "screens", id, files);
+		const stories = input.results.map((story) =>
+			writeStory(id, story, (file) => rows.get(file)?.id),
+		);
+		const { baseSha, headSha, note, storybookConfig, branch } = input;
+		await db.batch([
+			db.insert(screenRun).values({
+				id,
+				baseSha,
+				headSha,
+				note,
+				storybookConfig,
+				branch: branch ?? this.branch,
 			}),
-		);
-		return {};
+			...[...rows.values()].map((row) => db.insert(artifact).values(row)),
+			...stories.map((row) => db.insert(screenStory).values(row)),
+		]);
+		return { id };
 	}
 
-	async readCommit(commit: string): Promise<CommitRecords> {
+	async readCommit(commit: string) {
 		const [{ checks, notRun }, runs, screens] = await Promise.all([
 			this.listChecks(commit),
 			this.listRuns(commit),
@@ -369,17 +366,11 @@ export class LocalStore implements Store {
 		return { checks, notRun, runs, screens };
 	}
 }
-
-export async function createLocalStore(
-	cwd = process.cwd(),
-): Promise<LocalStore> {
+export async function createLocalStore(cwd = process.cwd()) {
 	const root = await git.repositoryRoot(cwd);
-	const [gitDir, commonRel] = await Promise.all([
-		resolveGitDir(root),
-		git.commonDir(root),
-	]);
+	const common = await git.commonDir(root);
 	return new LocalStore({
-		gitDir,
-		commonDir: resolve(root, commonRel),
+		gitDir: resolve(root, common),
+		branch: await git.headBranch(root),
 	});
 }
