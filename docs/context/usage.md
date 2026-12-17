@@ -22,6 +22,29 @@ The Runner needs `git` and `gh` on PATH. Checks run in the Author's normal shell
 
 ---
 
+## `lapdog init`
+
+```console
+$ lapdog init --install-skill
+created lapdog.yml
+4 Checks: lint, typecheck, test, build
+installed .claude/skills/lapdog/SKILL.md
+installed .agents/skills/lapdog/SKILL.md
+
+Next:
+1. Review lapdog.yml: one Check for each command your pull request workflows run.
+2. Commit it on a feature branch.
+3. Run `pnpm exec lapdog checks` and fix what fails until it exits 0.
+```
+
+- It writes `lapdog.yml` at the repository root and never overwrites one.
+- A `package.json` script becomes a Check if it is named `lint`, `format:check`, `typecheck`, `type-check`, `check`, `test`, `test:unit`, `test:integration`, `build`, `test:e2e`, `e2e`, or `verify`. A Check name uses `-` for `:`.
+- The package manager comes from `packageManager`, else the lockfile, else npm.
+- A script that runs another Check depends on it. A script that only runs other Checks is left out.
+- Workflow `run:` commands that no Check covers are listed as comments in `lapdog.yml`.
+- With no matching script, it writes no file and prints the workflow commands.
+- `--install-skill` writes the skill for Claude Code and Codex, replacing an older copy.
+
 ## `lapdog run`
 
 Record a one-off command, look up its result by commit and name, or repeat it with `--force`.
