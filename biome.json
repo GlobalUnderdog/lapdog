@@ -101,8 +101,6 @@
 											"**/share/**",
 											"**/screens",
 											"**/screens/**",
-											"**/init",
-											"**/init/**",
 											"**/summary",
 											"**/summary/**"
 										],
@@ -142,8 +140,6 @@
 											"**/share/**",
 											"**/screens",
 											"**/screens/**",
-											"**/init",
-											"**/init/**",
 											"**/summary",
 											"**/summary/**"
 										],
@@ -192,8 +188,6 @@
 											"**/share/**",
 											"**/screens",
 											"**/screens/**",
-											"**/init",
-											"**/init/**",
 											"**/summary",
 											"**/summary/**"
 										],
@@ -237,8 +231,6 @@
 											"**/share/**",
 											"**/screens",
 											"**/screens/**",
-											"**/init",
-											"**/init/**",
 											"**/summary",
 											"**/summary/**"
 										],
@@ -262,7 +254,6 @@
 				"src/share/**",
 				"src/screens/**",
 				"src/run/**",
-				"src/init/**",
 				"src/summary/**"
 			],
 			"linter": {
@@ -284,7 +275,6 @@
 											"../run/**",
 											"../share/**",
 											"../screens/**",
-											"../init/**",
 											"../summary/**",
 											"../auth/command*",
 											"../auth/run*"
@@ -303,7 +293,6 @@
 				"src/checks/**",
 				"src/screens/**",
 				"src/run/**",
-				"src/init/**",
 				"src/summary/**"
 			],
 			"linter": {
@@ -325,7 +314,6 @@
 											"../run/**",
 											"../share/**",
 											"../screens/**",
-											"../init/**",
 											"../summary/**",
 											"../auth/command*",
 											"../auth/run*"
@@ -371,8 +359,6 @@
 											"**/share/**",
 											"**/screens",
 											"**/screens/**",
-											"**/init",
-											"**/init/**",
 											"**/summary",
 											"**/summary/**"
 										],
@@ -406,7 +392,6 @@
 				"e2e/act.e2e.test.ts",
 				"e2e/github.e2e.test.ts",
 				"e2e/run.test.ts",
-				"e2e/init.test.ts",
 				"e2e/release.test.ts"
 			],
 			"linter": {

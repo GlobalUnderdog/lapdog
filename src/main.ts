@@ -3,7 +3,6 @@ import { Command, CommanderError } from "commander";
 import packageJson from "../package.json" with { type: "json" };
 import { configureAuth } from "./auth/command.js";
 import { configureChecks } from "./checks/command.js";
-import { configureInit } from "./init/command.js";
 import { configureRun } from "./run/command.js";
 import { configureScreens } from "./screens/command.js";
 import { configureShare } from "./share/command.js";
@@ -17,7 +16,6 @@ export async function main() {
 		.enablePositionalOptions()
 		.exitOverride();
 
-	configureInit(program.command("init"));
 	configureRun(program.command("run"));
 	program
 		.command("rerun", { hidden: true })

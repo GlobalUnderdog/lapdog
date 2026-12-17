@@ -271,7 +271,7 @@ describe.skipIf(process.env.LAPDOG_GITHUB_E2E !== "1")(
 			if (result.status !== 1) throw new Error(`run: ${result.output}`);
 			expect(result.output).toContain(`pushed ${branch} to origin (${short})`);
 			expect(result.output).toContain(
-				`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
+				`posted 3 Commit Statuses to ${repoSlug()} ${short}; 2 of 3 Checks failed`,
 			);
 			// The poll is satisfied only by the final state and description of
 			// every expected context, never by a still-pending one.
@@ -303,7 +303,7 @@ describe.skipIf(process.env.LAPDOG_GITHUB_E2E !== "1")(
 			expect(result.stdout).toMatch(/^fail +failed +\d+s +exit 1$/m);
 			expect(result.stdout).toMatch(/^slow +failed +\d+s +timeout$/m);
 			expect(result.stdout).toContain(
-				`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
+				`posted 3 Commit Statuses to ${repoSlug()} ${short}; 2 of 3 Checks failed`,
 			);
 			const head = run(
 				"git",
@@ -335,9 +335,11 @@ describe.skipIf(process.env.LAPDOG_GITHUB_E2E !== "1")(
 				`${branch} already up to date on origin (${short})`,
 			);
 			expect(result.stdout).toMatch(/^pass +passed.*reused/m);
+			// Every Check was reused, so nothing ran and no status was reposted.
 			expect(result.stdout).toContain(
-				`posted 2 Commit Statuses to ${short}; 2 of 3 Checks failed`,
+				`0 Checks run on ${short}; 2 failed. --force runs them again`,
 			);
+			expect(result.stdout).not.toContain("Commit Statuses to");
 			expect(
 				await eventually(
 					() => statusCount(sha, "lapdog/pass"),
@@ -352,7 +354,7 @@ describe.skipIf(process.env.LAPDOG_GITHUB_E2E !== "1")(
 				throw new Error(`force: ${result.stderr}\n${result.stdout}`);
 			expect(result.stdout).toMatch(/^pass +passed +\d+s$/m);
 			expect(result.stdout).toContain(
-				`posted 3 Commit Statuses to ${short}; 2 of 3 Checks failed`,
+				`posted 3 Commit Statuses to ${repoSlug()} ${short}; 2 of 3 Checks failed`,
 			);
 			expect(
 				await eventually(

@@ -8,7 +8,7 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import dedent from "dedent";
 import { afterEach, describe, expect, test } from "vitest";
 import YAML from "yaml";
@@ -58,7 +58,7 @@ async function createRepoFixture(workflowYaml: string) {
 	git(["commit", "-q", "-m", "add workflow"], repo);
 	const sha = git(["rev-parse", "HEAD"], repo);
 
-	// Fake gh CLI: supports auth status, status posting, status listing, pr list
+	// Fake gh CLI: supports auth token, status posting, status listing, pr list
 	const fakeGh = join(binDir, "gh");
 	await writeFile(
 		fakeGh,
@@ -67,6 +67,10 @@ async function createRepoFixture(workflowYaml: string) {
 			const fs = require("node:fs");
 			const args = process.argv.slice(2);
 			const logFile = process.env.FAKE_GH_LOG;
+			if (args[0] === "auth" && args[1] === "token") {
+				console.log("fake-token");
+				process.exit(0);
+			}
 			if (args[0] === "auth" && args[1] === "status") process.exit(0);
 			if (args[0] === "pr" && args[1] === "list") {
 				console.log("[]");
@@ -347,9 +351,12 @@ describe("lapdog checks --from-workflow (fake act)", () => {
 
 	test("exits 1 with install hint when act is missing", async () => {
 		const fx = await createRepoFixture(sampleWorkflow);
+		// Keep node reachable for the fake gh (#!/usr/bin/env node) while leaving
+		// act off PATH; docker is on /usr/bin, so checkDocker still passes.
+		const nodeDir = dirname(process.execPath);
 		const env = {
 			...process.env,
-			PATH: `${fx.binDir}:/usr/bin:/bin`,
+			PATH: `${fx.binDir}:${nodeDir}:/usr/bin:/bin`,
 			FAKE_GH_LOG: fx.ghLog,
 		};
 		const res = spawnSync(

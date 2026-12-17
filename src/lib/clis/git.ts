@@ -209,12 +209,3 @@ export function extractTree(
 export function removeWorktree(repo: string, dir: string) {
 	return worktreeGit(["worktree", "remove", "--force", dir], repo);
 }
-
-export async function isIgnored(path: string, cwd: string): Promise<boolean> {
-	try {
-		await git(["check-ignore", "-q", path], cwd);
-		return true;
-	} catch {
-		return false;
-	}
-}
