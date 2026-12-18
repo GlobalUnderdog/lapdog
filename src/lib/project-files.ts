@@ -7,10 +7,8 @@ export async function writeText(path: string, text: string): Promise<void> {
 	await writeFile(path, text);
 }
 
-/** The skill shipped inside this package; `src/lib` and `dist/lib` sit at the same depth. */
+// The build copies it: pnpm asks to approve a package with a skills/ folder, then gitignores what init wrote.
+/** The skill shipped inside this package. */
 export function packagedSkill(): Promise<string> {
-	return readFile(
-		join(import.meta.dirname, "../../skills/lapdog/SKILL.md"),
-		"utf8",
-	);
+	return readFile(join(import.meta.dirname, "../lapdog-skill.md"), "utf8");
 }

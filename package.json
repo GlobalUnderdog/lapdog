@@ -14,8 +14,7 @@
 	"files": [
 		"drizzle",
 		"bin",
-		"dist",
-		"skills"
+		"dist"
 	],
 	"scripts": {
 		"db:generate": "drizzle-kit generate",
@@ -23,7 +22,7 @@
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
 		"test": "vitest run --exclude 'e2e/**'",
 		"test:e2e": "pnpm build && vitest run e2e/",
-		"build": "tsc",
+		"build": "tsc && node -e \"require('node:fs').copyFileSync('skills/lapdog/SKILL.md', 'dist/lapdog-skill.md')\"",
 		"release": "node scripts/release.mts",
 		"verify": "pnpm lint && pnpm typecheck && pnpm build && pnpm test",
 		"prepare": "husky"
