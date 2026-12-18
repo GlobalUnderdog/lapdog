@@ -1,4 +1,4 @@
-// CLIs of the agents @vercel/detect-agent lists as supported, and how each starts an interactive session on a prompt.
+// Every coding agent CLI with a command that starts an interactive session on a prompt.
 export const AGENT_CLIS: {
 	bin: string;
 	command: (prompt: string) => string;
@@ -12,4 +12,13 @@ export const AGENT_CLIS: {
 	{ bin: "agy", command: (p) => `agy -i "${p}"` },
 	{ bin: "auggie", command: (p) => `auggie "${p}"` },
 	{ bin: "devin", command: (p) => `devin -- "${p}"` },
+	{ bin: "pi", command: (p) => `pi "${p}"` },
+	{ bin: "droid", command: (p) => `droid "${p}"` },
+	{ bin: "qwen", command: (p) => `qwen -i "${p}"` },
+	{ bin: "goose", command: (p) => `goose run -s -t "${p}"` },
+	{ bin: "kiro-cli", command: (p) => `kiro-cli chat "${p}"` },
+	{ bin: "cline", command: (p) => `cline -i "${p}"` },
+	{ bin: "grok", command: (p) => `grok "${p}"` },
+	{ bin: "vibe", command: (p) => `vibe "${p}"` },
+	{ bin: "openhands", command: (p) => `openhands -t "${p}"` },
 ];
