@@ -17,7 +17,8 @@ export async function runSummary(
 		);
 	}
 	const checks = await commitChecks(sha, records, store);
-	// Summary omits the marker and screens (ADR 0015 / pr-evidence.md).
+	// No marker: nothing edits a pasted summary later. No screens: a fork Author
+	// cannot attach images, so `share --markdown` carries visual evidence.
 	ports.print(renderEmojiComment({ sha, checks }));
 }
 

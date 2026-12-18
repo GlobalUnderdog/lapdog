@@ -46,6 +46,8 @@ export async function diffNames(base: string, cwd: string): Promise<string[]> {
 		.filter(Boolean);
 }
 
+// The configured URL, not `git remote get-url`: an insteadOf rewrite changes
+// transport only and must not change which GitHub repo lapdog acts on.
 export function originConfigUrl(cwd?: string): Promise<string> {
 	return git(["config", "--get", "remote.origin.url"], cwd);
 }
