@@ -394,7 +394,7 @@
 			}
 		},
 		{
-			"includes": ["e2e/cli.test.ts"],
+			"includes": ["e2e/cli-helpers.ts", "e2e/cli-*.test.ts"],
 			"linter": {
 				"rules": {
 					"suspicious": {
@@ -409,7 +409,8 @@
 		{
 			"includes": [
 				"scripts/release.mts",
-				"e2e/cli.test.ts",
+				"e2e/cli-helpers.ts",
+				"e2e/cli-*.test.ts",
 				"e2e/from-workflow.test.ts",
 				"e2e/act.e2e.test.ts",
 				"e2e/github.e2e.test.ts",
