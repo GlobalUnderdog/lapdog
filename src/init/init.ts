@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { CommandPorts } from "../lib/ports.js";
 import { AGENT_CLIS } from "./agent-clis.js";
 
-/** Where Claude Code and Codex look for a repository's skills. */
+/** Claude Code reads .claude; Codex and other agents read .agents. */
 const SKILL_PATHS = [
 	".claude/skills/lapdog/SKILL.md",
 	".agents/skills/lapdog/SKILL.md",
