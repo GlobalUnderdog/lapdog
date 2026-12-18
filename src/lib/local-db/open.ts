@@ -25,7 +25,8 @@ export async function openDatabase(dir: string) {
 			await migrate(db, { migrationsFolder });
 		} catch (error) {
 			// Another worktree can finish the same migration after Drizzle reads the journal.
-			if (!String(error).includes("already exists")) throw error;
+			if (!/already exists|duplicate column name/.test(String(error)))
+				throw error;
 			await migrate(db, { migrationsFolder });
 		}
 		// All worktrees share this database, but each can install its own lapdog.

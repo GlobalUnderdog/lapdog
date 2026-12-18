@@ -26,7 +26,7 @@ waiting → blocked
 announcing | announced | running → interrupted   (only if its pending status was posted)
 ```
 
-Passed, failed, and blocked are final within a Run. An eligible stored result takes precedence over a path mismatch. A scheduled Check runs its dependencies again so their output is available locally. A path skip posts success only when the latest status does not already say `no matching changes`.
+Passed, failed, and blocked are final within a Run. An eligible stored result takes precedence over a path mismatch. A scheduled Check runs its dependencies again so their output is available locally. A path skip posts success only when the latest stored result does not already say `no matching changes`.
 
 ## What GitHub cannot tell apart
 

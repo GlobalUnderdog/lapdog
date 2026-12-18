@@ -58,7 +58,6 @@ function fixture(previous?: RunRecord) {
 		cwd: "/repo",
 		signal: new AbortController().signal,
 		status: vi.fn().mockResolvedValue(""),
-		statuses: vi.fn().mockResolvedValue(new Map()),
 		execute: vi.fn().mockResolvedValue({ exitCode: 0, files: [] }),
 		store: {
 			writeRun: vi.fn().mockResolvedValue({ id: "new" }),
@@ -168,30 +167,13 @@ test.each([
 	},
 );
 
-test.each(["missing", "matching", "different"])(
-	"reused --status handles a %s GitHub status",
-	async (state) => {
-		const ports = fixture(record);
-		const post = resultPost(record);
-		if (state !== "missing")
-			ports.statuses.mockResolvedValue(
-				new Map([
-					[
-						post.context,
-						{
-							...post,
-							description:
-								state === "matching" ? post.description : "passed in 9s",
-						},
-					],
-				]),
-			);
-		await expect(
-			run(ports, record.name, [], { status: true }),
-		).resolves.toEqual(record);
-		expect(ports.execute).not.toHaveBeenCalled();
-		expect(ports.postStatus.mock.calls).toEqual(
-			state === "matching" ? [] : [[post, record.commit]],
-		);
-	},
-);
+test("reused --status always posts once", async () => {
+	const ports = fixture(record);
+	await expect(run(ports, record.name, [], { status: true })).resolves.toEqual(
+		record,
+	);
+	expect(ports.execute).not.toHaveBeenCalled();
+	expect(ports.postStatus.mock.calls).toEqual([
+		[resultPost(record), record.commit],
+	]);
+});

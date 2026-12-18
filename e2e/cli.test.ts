@@ -44,8 +44,6 @@ fi
 if [ "$1" = api ]; then
   case "$*" in *" -f "*) ;; *) [ -n "${"${GH_API_LOG:-}"}" ] && printf '%s\n' "$2" >> "${"${GH_API_LOG}"}";; esac
   case "$2" in
-    */commits/*/status*page=2) echo '{"statuses":'"${"${GH_STATUSES_PAGE_2:-[]}"}"'}'; exit 0 ;;
-    */commits/*/status*) echo '{"state":"'"${"${GH_COMBINED_STATE:-failure}"}"'","statuses":'"${"${GH_STATUSES:-[]}"}"'}'; exit 0 ;;
     */commits/*) [ "${"${GH_COMMIT_MISSING:-0}"}" = 1 ] && exit 1; echo '{}'; exit 0 ;;
     */statuses/*)
       case "$*" in *" -f "*) [ -n "${"${GH_POST_LOG:-}"}" ] && printf '%s\n' "$*" >> "${"${GH_POST_LOG}"}"; [ -n "${"${GH_POST_DELAY:-}"}" ] && sleep "${"${GH_POST_DELAY}"}"; case "$*" in *"state=pending"*) [ -n "${"${GH_PENDING_DELAY:-}"}" ] && sleep "${"${GH_PENDING_DELAY}"}";; esac; case "$*" in *"state=error"*) [ -n "${"${GH_ERROR_DELAY:-}"}" ] && { sleep "${"${GH_ERROR_DELAY}"}" & echo $! >> "${"${GH_DELAY_PIDS:-/dev/null}"}"; wait; };; esac; [ "${"${GH_POST_FAIL:-0}"}" = 1 ] && exit 1; case "$*" in *"state=pending"*) [ "${"${GH_PENDING_FAIL:-0}"}" = 1 ] && exit 1;; esac; case "$*" in *"${"${GH_FAIL_CONTEXT:-__never__}"}"*) exit 1;; esac; [ -n "${"${GH_APPLY_LOG:-}"}" ] && printf '%s\n' "$*" >> "${"${GH_APPLY_LOG}"}"; echo '{}'; exit 0;; esac
@@ -446,10 +444,7 @@ exec ${REAL_GIT} "$@"
 		// Parallel must beat serial by a wide margin; absolute bound is loose
 		// because loaded machines add ~1s of spawn overhead.
 		expect(parallelElapsed).toBeLessThan(3000);
-		const upToDate = runChecks(parallel, [], {
-			GH_STATUSES:
-				'[{"state":"success","context":"lapdog/slow"},{"state":"success","context":"lapdog/fast"}]',
-		});
+		const upToDate = runChecks(parallel, []);
 		expect(upToDate.status).toBe(0);
 		expect(upToDate.stderr).toContain(
 			"feature/login already up to date on origin (",
@@ -633,152 +628,60 @@ exec ${REAL_GIT} "$@"
 		expect(longResult.stdout).not.toContain("output:\nx");
 	});
 
-	test("skips existing successful statuses, force reruns, and handles all-skipped totals", async () => {
+	test("reuses stored passes, force reruns, and handles all-skipped totals", async () => {
 		const repo = await makeRepo(
 			'checks:\n  - name: unit\n    command: "echo ran"\n  - name: other\n    command: "echo other"\n',
 		);
-		let result = runChecks(repo, [], {
-			GH_STATUSES: '[{"state":"success","context":"lapdog/unit"}]',
-		});
+		expect(runChecks(repo, ["--only", "unit"]).status).toBe(0);
+		let result = runChecks(repo, []);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toMatch(/^unit +passed.*reused/m);
 		expect(result.stdout).toContain(
 			`posted 1 Commit Status to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
-		result = runChecks(repo, [], {
-			GH_STATUSES:
-				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
-		});
+		result = runChecks(repo, []);
 		if (result.status !== 0)
 			throw new Error(`all skipped failed: ${result.stderr} ${result.stdout}`);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain(
 			`0 Checks run on ${repo.sha.slice(0, 7)}; 2 passed. --force runs them again`,
 		);
-		result = runChecks(repo, ["--force"], {
-			GH_STATUSES:
-				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
-		});
+		result = runChecks(repo, ["--force"]);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("posted 2 Commit Statuses");
 	});
 
-	test("MC-03: reuses the latest failure and displays its status URL without posting", async () => {
-		const repo = await makeRepo(`checks:
-  - name: unit
-    command: echo ran
-  - name: build
-    command: echo built
-    depends_on: [unit]
-`);
-		const logs = await mkdtemp(join(tmpdir(), "lapdog-mc03-"));
-		const apiLog = join(logs, "api.log");
-		const postLog = join(logs, "posts.log");
-		const result = runChecks(repo, [], {
-			GH_STATUSES: JSON.stringify(
-				Array.from({ length: 100 }, (_, i) => ({
-					state: "success",
-					context: `other-tool/${i}`,
-				})),
-			),
-			GH_STATUSES_PAGE_2: JSON.stringify([
-				{
-					state: "failure",
-					context: "lapdog/unit",
-					description: "failed in 7s (timeout)",
-					creator: { login: "sam" },
-					created_at: new Date().toISOString(),
-					target_url: "https://example.com/log",
-				},
-				{
-					state: "failure",
-					context: "lapdog/build",
-					description: "not run; depends on unit",
-				},
-				{ state: "success", context: "lapdog/unit" },
-			]),
-			GH_API_LOG: apiLog,
-			GH_POST_LOG: postLog,
-		});
-		expect(result.status).toBe(1);
-		expect(result.stdout).toMatch(
-			/unit +failed +7s +timeout, reused, .* by sam/,
-		);
-		expect(result.stdout).toContain("blocked  depends on unit, reused");
-		expect(result.stdout).toContain(
-			"1 failed, 1 blocked. --force runs them again",
-		);
-		expect(result.stdout).toContain("unit result: https://example.com/log");
-		expect(result.stderr).not.toContain("running unit");
-		expect(existsSync(postLog)).toBe(false);
-		const api = await readFile(apiLog, "utf8");
-		expect(api).toContain(`commits/${repo.sha}/status?per_page=100&page=2`);
-		expect(api).not.toContain("/statuses/");
-		expect(api).not.toContain("/comments");
-	});
-
-	test("MC-04: ignores other tools' contexts and the combined top-level state when skipping", async () => {
+	test("reuses a stored failure and its log without reading GitHub statuses", async () => {
 		const repo = await makeRepo(
-			'checks:\n  - name: unit\n    command: "echo ran"\n',
+			"checks:\n  - name: unit\n    command: echo failed-test-output && exit 7\n  - name: build\n    command: echo built\n    depends_on: [unit]\n",
 		);
-		const apiLog = join(
-			await mkdtemp(join(tmpdir(), "lapdog-mc04-")),
-			"api.log",
+		const dir = await mkdtemp(join(tmpdir(), "lapdog-reuse-"));
+		const api = join(dir, "api"),
+			posts = join(dir, "posts");
+		expect(runChecks(repo, [], { GH_API_LOG: api }).status).toBe(1);
+		const second = runChecks(repo, [], { GH_API_LOG: api, GH_POST_LOG: posts });
+		expect(second.status).toBe(1);
+		expect(second.stdout).toMatch(/unit +failed.*reused/);
+		expect(second.stdout).toContain("failed-test-output");
+		expect(second.stdout).toContain("blocked  depends on unit, reused");
+		expect(await readIfPresent(posts)).toBe("");
+		expect(await readIfPresent(api)).not.toContain(
+			`commits/${repo.sha}/status`,
 		);
-		const result = runChecks(repo, [], {
-			GH_COMBINED_STATE: "success",
-			GH_STATUSES:
-				'[{"state":"success","context":"ci/github-actions"},{"state":"success","context":"continuous-integration/travis"},{"state":"pending","context":"lapdog/unit"}]',
-			GH_API_LOG: apiLog,
-		});
-		expect(result.status).toBe(0);
-		expect(result.stdout).toContain("unit  passed");
-		expect(result.stdout).not.toContain("already passed");
-		const api = await readFile(apiLog, "utf8");
-		expect(api).toContain(`commits/${repo.sha}/status?per_page=100`);
-		expect(api).not.toContain("/statuses/");
 	});
-
-	test("TASK#4: reports pending and error statuses before rerunning Checks", async () => {
-		const repo = await makeRepo(`checks:
-  - name: a
-    command: echo a
-  - name: b
-    command: echo b
-  - name: c
-    command: exit 3
-  - name: d
-    command: echo d
-`);
-		const dir = await mkdtemp(join(tmpdir(), "lapdog-task4-"));
-		const postLog = join(dir, "posts.log");
+	test("a failed signed-in read runs Checks even with a local pass and warns on failed upload", async () => {
+		const repo = await makeRepo();
+		expect(runChecks(repo).status).toBe(0);
 		const result = runChecks(repo, [], {
-			GH_STATUSES:
-				'[{"state":"pending","context":"lapdog/a","description":"running…"},{"state":"success","context":"lapdog/a","description":"passed"},{"state":"error","context":"lapdog/b","description":"interrupted"},{"state":"failure","context":"lapdog/c","description":"failed"},{"state":"success","context":"lapdog/d","description":"passed"}]',
-			GH_POST_LOG: postLog,
+			LAPDOG_API_URL: "http://127.0.0.1:1",
+			LAPDOG_TOKEN: "test",
 		});
-		expect(result.status).toBe(1);
-		expect(
-			result.stderr
-				.split("\n")
-				.filter((line) => line.includes("latest status on GitHub")),
-		).toEqual([
-			"a  latest status on GitHub is pending (running…); running it again",
-			"b  latest status on GitHub is error (interrupted); running it again",
-		]);
-		expect(result.stdout).not.toContain("latest status on GitHub");
-		expect(result.stdout).toMatch(/^d +passed.*reused/m);
-		const posts = await readFile(postLog, "utf8");
-		for (const name of ["a", "b"]) {
-			expect(posts).toContain(`state=pending -f context=lapdog/${name}`);
-			expect(posts).toMatch(
-				new RegExp(`state=(success|failure) .*context=lapdog/${name}`),
-			);
-		}
-		expect(posts).not.toContain("lapdog/c");
-		expect(posts).not.toContain("lapdog/d");
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stderr).toContain("could not read earlier results");
+		expect(result.stderr).toContain("running unit");
+		expect(result.stderr).toContain("results not uploaded");
+		expect(result.stdout).not.toContain("reused");
 	});
-
 	test("MC-06: --only runs and posts only the named Checks plus their dependencies", async () => {
 		const config =
 			'checks:\n  - name: one\n    command: "echo ran-one >> $TRACE"\n  - name: two\n    command: "echo ran-two >> $TRACE"\n  - name: three\n    command: "echo ran-three >> $TRACE"\n';
@@ -835,9 +738,8 @@ exec ${REAL_GIT} "$@"
 		const dir = await mkdtemp(join(tmpdir(), "lapdog-mc08-"));
 		const trace = join(dir, "trace.log");
 		const postLog = join(dir, "posts.log");
+		expect(runChecks(repo, [], { TRACE: join(dir, "seed") }).status).toBe(0);
 		const result = runChecks(repo, ["--only", "unit", "--force"], {
-			GH_STATUSES:
-				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 			TRACE: trace,
 			GH_POST_LOG: postLog,
 		});
@@ -861,9 +763,8 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-mc09-")),
 			"posts.log",
 		);
+		expect(runChecks(repo).status).toBe(0);
 		const result = runChecks(repo, ["--only", "unit,other"], {
-			GH_STATUSES:
-				'[{"state":"success","context":"lapdog/unit"},{"state":"success","context":"lapdog/other"}]',
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(0);
@@ -886,9 +787,8 @@ exec ${REAL_GIT} "$@"
 		const repo = await makeRepo(
 			"checks:\n  - name: pass\n    command: echo ok\n  - name: fail\n    command: exit 3\n  - name: other\n    command: echo other\n",
 		);
-		const result = runChecks(repo, ["--only", "fail,pass"], {
-			GH_STATUSES: '[{"state":"success","context":"lapdog/pass"}]',
-		});
+		expect(runChecks(repo, ["--only", "pass"]).status).toBe(0);
+		const result = runChecks(repo, ["--only", "fail,pass"]);
 		expect(result.status).toBe(1);
 		expect(result.stdout).toMatch(/^pass +passed.*reused/m);
 		expect(result.stdout).toContain("fail  failed   1s  exit 3");
@@ -909,7 +809,7 @@ exec ${REAL_GIT} "$@"
 		type Edge = {
 			label: string;
 			args: string[];
-			env?: NodeJS.ProcessEnv;
+			seed?: boolean;
 			assert: (context: {
 				result: ReturnType<typeof runCli>;
 				label: string;
@@ -950,9 +850,7 @@ exec ${REAL_GIT} "$@"
 			{
 				label: "the all-already-passed count uses the unique selection",
 				args: ["--only", "unit,unit"],
-				env: {
-					GH_STATUSES: '[{"state":"success","context":"lapdog/unit"}]',
-				},
+				seed: true,
 				assert: ({ result, label, sha, posts, trace }) => {
 					expect(result.status, label).toBe(0);
 					expect(result.stdout, label).toContain(
@@ -1003,15 +901,18 @@ exec ${REAL_GIT} "$@"
 				},
 			},
 		];
-		for (const { label, args, env, assert } of cases) {
+		for (const { label, args, seed, assert } of cases) {
 			const repo = await makeRepo(config);
 			const dir = await mkdtemp(join(tmpdir(), "lapdog-only-edge-"));
 			const trace = join(dir, "trace.log");
 			const postLog = join(dir, "posts.log");
+			if (seed)
+				expect(runChecks(repo, args, { TRACE: `${trace}.seed` }).status).toBe(
+					0,
+				);
 			const result = runChecks(repo, args, {
 				TRACE: trace,
 				GH_POST_LOG: postLog,
-				...env,
 			});
 			await assert({
 				result,
@@ -1054,10 +955,12 @@ exec ${REAL_GIT} "$@"
 		);
 		// One interleaved log: git push, every Commit Status post, and each
 		// Check's first output, so ordering is provable.
+		expect(
+			runChecks(repo, ["--only", "done"], { TRACE: `${trace}.seed` }).status,
+		).toBe(0);
 		const result = runChecks(repo, [], {
 			TRACE: trace,
 			GH_POST_LOG: trace,
-			GH_STATUSES: '[{"state":"success","context":"lapdog/done"}]',
 		});
 		expect(result.status).toBe(0);
 		expect(result.stdout).toMatch(/^done +passed.*reused/m);
@@ -1665,7 +1568,7 @@ exec ${REAL_GIT} "$@"
 		const result = runChecks(repo, [], { SLUG_LOG: slugLog });
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("posted 2 Commit Statuses");
-		// One lookup serves the statuses read and all pending/result posts.
+		// One lookup serves all pending/result posts.
 		expect(
 			(await readIfPresent(slugLog)).split("\n").filter(Boolean),
 		).toHaveLength(1);
@@ -1685,7 +1588,7 @@ exec ${REAL_GIT} "$@"
 			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog checks",
 		);
 		// The failed lookup is cached like a successful one: one invocation
-		// across the statuses read and every post.
+		// across every post.
 		expect(
 			(await readIfPresent(slugLog)).split("\n").filter(Boolean),
 		).toHaveLength(1);
@@ -1807,9 +1710,8 @@ exec ${REAL_GIT} "$@"
     command: echo unit
     depends_on: [base]
 `);
-		const rerunResult = runChecks(rerun, [], {
-			GH_STATUSES: '[{"state":"success","context":"lapdog/base"}]',
-		});
+		expect(runChecks(rerun, ["--only", "base"]).status).toBe(0);
+		const rerunResult = runChecks(rerun, []);
 		expect(rerunResult.status).toBe(0);
 		expect(rerunResult.stdout).toContain("base  passed");
 	});
@@ -2073,7 +1975,7 @@ exec ${REAL_GIT} "$@"
 		expect(result.stdout).toContain("filtered  passed");
 	});
 
-	test("MC-28: already-passed filtered Check posts nothing", async () => {
+	test("MC-28: a stored path skip posts nothing", async () => {
 		const repo = await makeRepo(
 			`checks:\n  - name: docs\n    command: echo docs\n    run_if_changed: [docs/**]\n`,
 		);
@@ -2085,13 +1987,13 @@ exec ${REAL_GIT} "$@"
 			await mkdtemp(join(tmpdir(), "lapdog-p4-passed-")),
 			"posts",
 		);
+		expect(runChecks(repo).status).toBe(0);
 		const result = runChecks(repo, [], {
-			GH_STATUSES: '[{"state":"success","context":"lapdog/docs"}]',
 			GH_POST_LOG: postLog,
 		});
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("0 Checks run on");
-		expect(result.stdout).not.toContain("no matching changes");
+		expect(result.stdout).toContain("no matching changes, reused");
 		expect(await readIfPresent(postLog)).toBe("");
 	});
 
@@ -2139,9 +2041,8 @@ exec ${REAL_GIT} "$@"
 		await writeFile(join(repo.dir, "tests/unit.ts"), "changed");
 		git(["add", "."], repo.dir);
 		git(["commit", "-qm", "test change"], repo.dir);
-		const result = runChecks(repo, ["--only", "unit"], {
-			GH_STATUSES: '[{"state":"success","context":"lapdog/build"}]',
-		});
+		expect(runChecks(repo, ["--only", "build"]).status).toBe(0);
+		const result = runChecks(repo, ["--only", "unit"]);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain("build  passed");
 		expect(result.stdout).toContain("unit   passed");
@@ -2183,12 +2084,13 @@ exec ${REAL_GIT} "$@"
 		let finalizeCalled = false;
 		const putBodies = new Map<string, string>();
 		const putAuthHeaders = new Map<string, string | undefined>();
-		let totalRequests = 0;
+		let writes = 0;
+		let commitReads = 0;
 		let anonymousRequests = 0;
 		let anonymousAuth: string | undefined;
 
 		const server = createServer((req, res) => {
-			totalRequests += 1;
+			if (req.method !== "GET") writes++;
 			const chunks: Buffer[] = [];
 			req.on("data", (chunk: Buffer) => chunks.push(chunk));
 			req.on("end", () => {
@@ -2196,7 +2098,28 @@ exec ${REAL_GIT} "$@"
 				const url = req.url ?? "";
 				const port = (server.address() as AddressInfo).port;
 				const baseUrl = `http://127.0.0.1:${port}`;
-
+				if (
+					req.method === "GET" &&
+					url.startsWith(`/api/v1/commits/${repo.sha}`)
+				) {
+					commitReads++;
+					const checks =
+						commitReads === 1
+							? []
+							: ["lint", "unit"].map((name) => ({
+									name,
+									state: "success",
+									description: "passed in 8s",
+									createdAt: "2026-12-01T00:00:00.000Z",
+									uploader: "sam",
+									log: { status: "missing" },
+								}));
+					res.writeHead(200, { "Content-Type": "application/json" });
+					res.end(
+						JSON.stringify({ checks, notRun: [], runs: [], screens: null }),
+					);
+					return;
+				}
 				if (url === "/api/v1/shares/temporary") {
 					anonymousRequests++;
 					anonymousAuth = req.headers.authorization;
@@ -2311,14 +2234,21 @@ exec ${REAL_GIT} "$@"
 			expect(putAuthHeaders.get("unit.log")).toBeUndefined();
 			expect(finalizeCalled).toBe(true);
 
-			// --no-upload skips all cloud requests
-			const beforeCount = totalRequests;
+			const beforeCount = writes;
+			const reused = await runAsync(["checks"], {
+				LAPDOG_API_URL: apiUrl,
+				LAPDOG_TOKEN: "e2e_test_token",
+			});
+			expect(reused.status, reused.stderr).toBe(0);
+			expect(reused.stdout).toMatch(/lint +passed +8s +reused, .* by sam/);
+			// --no-upload still plans from the signed-in Store.
 			const noUploadRes = await runAsync(["checks", "--force", "--no-upload"], {
 				LAPDOG_API_URL: apiUrl,
 				LAPDOG_TOKEN: "e2e_test_token",
 			});
 			expect(noUploadRes.status).toBe(0);
-			expect(totalRequests).toBe(beforeCount);
+			expect(writes).toBe(beforeCount);
+			expect(commitReads).toBe(3);
 			expect(noUploadRes.stdout).not.toContain("uploaded ");
 			const env = {
 				LAPDOG_API_URL: apiUrl,

@@ -18,7 +18,7 @@ export type Params = Omit<CreateScreensInput, "stories"> & {
 	noUpload?: boolean;
 	results: (Pick<Story, "id" | "title" | "name"> & {
 		status: Capitalize<Story["status"]>;
-		images: { file: string; label: string }[];
+		images: { file: string; label: string; githubUrl?: string }[];
 	})[];
 };
 
@@ -31,7 +31,7 @@ async function prepareStories(
 	const stories: Story[] = [];
 	for (const { id, title, name, status, images } of results) {
 		const sizes: Story["images"] = {};
-		for (const { file, label } of images) {
+		for (const { file, label, githubUrl } of images) {
 			const variant = VariantSchema.parse(label.toLowerCase());
 			const path = join(outDir, file);
 			const { size } = await stat(path);
@@ -40,6 +40,10 @@ async function prepareStories(
 				continue;
 			}
 			sizes[`${variant}Bytes`] = size;
+			if (githubUrl) {
+				sizes.githubUrls ??= {};
+				sizes.githubUrls[variant] = githubUrl;
+			}
 			files.set(`${id}/${variant}`, path);
 		}
 		stories.push({

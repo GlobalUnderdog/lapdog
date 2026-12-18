@@ -8,6 +8,7 @@ import { createCLIStore } from "../lib/cli-store.js";
 import { findPullRequest } from "../lib/clis/gh.js";
 import * as git from "../lib/clis/git.js";
 import { runNodeCli } from "../lib/clis/process.js";
+import { postPrComment } from "../lib/pr-comment.js";
 import {
 	buildStorybook,
 	captureStories,
@@ -245,7 +246,8 @@ export async function runScreens(options: Options, _ports: Ports) {
 	}
 
 	const store = await createCLIStore({ cwd: repo });
-	const written = await store.writeScreens({
+	if (github && pr) await publishReport(github, pr, { results, outDir });
+	await store.writeScreens({
 		repo: github ? `${github.owner}/${github.name}` : undefined,
 		branch: branch || undefined,
 		baseSha: base,
@@ -267,15 +269,11 @@ export async function runScreens(options: Options, _ports: Ports) {
 		return;
 	}
 
-	const comment = await publishReport(github, pr, {
-		cloudUrl: written.url,
-		base,
+	const comment = await postPrComment(
+		`${github.owner}/${github.name}`,
+		branch,
 		head,
-		results,
-		outDir,
-		store,
-		storybookConfig: storybook.config,
-		note,
-	});
-	log(`comment: ${comment}`);
+		{ pr, store },
+	);
+	if (comment) log(`comment: ${comment.url}`);
 }

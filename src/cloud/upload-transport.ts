@@ -9,6 +9,7 @@ export const API_TIMEOUT_MS = 30_000;
 export const PUT_TIMEOUT_MS = 60_000;
 
 export interface UploadDeps {
+	throwOnCreateError?: boolean;
 	strict?: boolean;
 	apiUrl?: string;
 	resolveToken?: (

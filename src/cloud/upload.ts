@@ -45,7 +45,7 @@ function buildUploadChecks(
 	const preparedLogs = new Map<string, Uint8Array>();
 	const checks: CreateChecksInput["checks"] = [];
 	for (const post of posts) {
-		if (post.state !== "success" && post.state !== "failure") {
+		if (post.state === "pending") {
 			continue;
 		}
 		const name = post.context.replace(/^lapdog\//, "");
@@ -123,6 +123,7 @@ export async function uploadChecks(
 			...(params.notRun ? { notRun: params.notRun } : {}),
 		});
 	} catch (error) {
+		if (deps.throwOnCreateError) throw error;
 		reportUploadError(error, {
 			action: "could not upload logs",
 			itemLabel: "logs",

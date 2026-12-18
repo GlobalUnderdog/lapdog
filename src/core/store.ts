@@ -11,6 +11,8 @@ export type StoredRun = {
 };
 
 export type StoredCheck = {
+	createdAt?: string;
+	uploader?: string;
 	name: string;
 	post: StatusPost;
 };
@@ -21,6 +23,7 @@ export type StoredNotRun = {
 };
 
 export type ScreenStoryImage = {
+	githubUrl?: string;
 	label: string;
 	file: string;
 };
@@ -34,6 +37,7 @@ export type ScreenStory = {
 };
 
 export type StoredScreens = {
+	url?: string;
 	baseSha: string;
 	headSha: string;
 	note?: string;
@@ -59,6 +63,7 @@ export type WriteRunInput = {
 };
 
 export type WriteRunResult = {
+	uploadError?: string;
 	id: string;
 	url?: string;
 };
@@ -77,6 +82,7 @@ export type WriteChecksInput = {
 };
 
 export type WriteChecksResult = {
+	uploadError?: string;
 	id?: string;
 	url?: string;
 };

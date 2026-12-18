@@ -14,21 +14,6 @@ export async function checkCommit(repo: string, sha: string): Promise<void> {
 	await command(["gh", "api", `repos/${repo}/commits/${sha}`]);
 }
 
-export const STATUS_PAGE_SIZE = 100;
-
-export async function getCommitStatuses(
-	repo: string,
-	sha: string,
-	page: number,
-): Promise<unknown> {
-	const { stdout } = await command([
-		"gh",
-		"api",
-		`repos/${repo}/commits/${sha}/status?per_page=${STATUS_PAGE_SIZE}${page > 1 ? `&page=${page}` : ""}`,
-	]);
-	return JSON.parse(stdout);
-}
-
 export async function createCommitStatus(
 	repo: string,
 	sha: string,
@@ -158,23 +143,6 @@ function listMarkerCommentIds(
 	])
 		.split("\n")
 		.filter(Boolean);
-}
-
-/** Reads the body of the first PR comment carrying `marker`, if any. */
-export function readMarkerCommentBody(
-	repo: GitHubRepo,
-	pr: number,
-	marker: string,
-): string | undefined {
-	const base = `repos/${repo.owner}/${repo.name}`;
-	const body = gh([
-		"api",
-		"--paginate",
-		`${base}/issues/${pr}/comments`,
-		"--jq",
-		`[.[] | select(.body | contains(${JSON.stringify(marker)}))][0].body // empty`,
-	]);
-	return body || undefined;
 }
 
 /** Deletes all PR comments carrying `marker`. */

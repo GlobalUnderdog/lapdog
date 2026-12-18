@@ -1,5 +1,5 @@
 import type { Attachment } from "./attachment.js";
-import type { LatestStatus, StatusPost } from "./status.js";
+import type { StatusPost } from "./status.js";
 import type { Store } from "./store.js";
 
 export interface Ports {
@@ -15,7 +15,6 @@ export interface RunPorts extends Ports {
 	postStatus(post: StatusPost, commit: string): Promise<void>;
 	repo(): Promise<string>;
 	commit(ref: string): Promise<string>;
-	statuses(commit: string): Promise<ReadonlyMap<string, LatestStatus>>;
 	status(root: string): Promise<string>;
 	execute(
 		argv: string[],

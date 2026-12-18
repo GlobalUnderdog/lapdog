@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
-import { LAPDOG_COMMENT_MARKER } from "../core/comment.js";
+
 import {
 	deleteMarkerComments,
 	uploadPngAttachments,
@@ -40,46 +40,22 @@ beforeEach(() => {
 	vi.resetAllMocks();
 });
 
-it("publishes native attachment URLs in the unified lapdog comment and cleans legacy marker", async () => {
+it("adds native attachment URLs to the stored images and cleans legacy marker", async () => {
 	const urls = files.map(
 		(_, index) => `https://github.com/user-attachments/assets/image-${index}`,
 	);
 	vi.mocked(uploadPngAttachments).mockResolvedValue(
 		new Map(files.map((file, index) => [file, urls[index]])),
 	);
-	const commentUrl = "https://github.com/example/app/pull/7#issuecomment-42";
-	vi.mocked(upsertComment).mockReturnValue(commentUrl);
-
-	await expect(publishReport(repo, 7, report)).resolves.toBe(commentUrl);
-
+	await publishReport(repo, 7, report);
 	expect(uploadPngAttachments).toHaveBeenCalledExactlyOnceWith(repo, files);
-	expect(upsertComment).toHaveBeenCalledExactlyOnceWith(
-		repo,
-		7,
-		expect.stringContaining(LAPDOG_COMMENT_MARKER),
-		LAPDOG_COMMENT_MARKER,
-	);
+	expect(results[0].images.map((image) => image.githubUrl)).toEqual(urls);
 	expect(deleteMarkerComments).toHaveBeenCalledExactlyOnceWith(
 		repo,
 		7,
 		LEGACY_MARKER,
 	);
-	const body = vi.mocked(upsertComment).mock.calls[0][2];
-	expect(body).toContain("- ❌ `lapdog/screens/.storybook` 1 changed");
-	expect(body).toContain(`[![Before](${urls[0]})](${urls[0]})`);
-	expect(body).toContain(`[![After](${urls[1]})](${urls[1]})`);
-	expect(body).toContain(
-		`[![Changes highlighted in green](${urls[2]})](${urls[2]})`,
-	);
-	expect(body).not.toContain(".png");
-	expect(body).not.toContain("Interactive compare view");
-	const cloudUrl = "https://cloud.test/screens/id";
-	await publishReport(repo, 7, { ...report, cloudUrl });
-	expect(vi.mocked(upsertComment).mock.calls[1][2]).toContain(
-		`[Interactive compare view](${cloudUrl})`,
-	);
 });
-
 it("keeps the PR comment untouched when an upload fails", async () => {
 	vi.mocked(uploadPngAttachments).mockRejectedValue(
 		new Error("second upload failed"),

@@ -73,7 +73,7 @@ function buildBadgeRecords({
 		checks: ReadonlyArray<{
 			name: string;
 			runId: string;
-			state: "success" | "failure";
+			state: "success" | "failure" | "error";
 		}>;
 		screens: { id: string; changedCount: number } | null;
 	};
@@ -96,7 +96,11 @@ function buildBadgeRecords({
 	}
 	if (uploadedRunId) {
 		for (const c of checks) {
-			if (c.post.state === "success" || c.post.state === "failure") {
+			if (
+				c.post.state === "success" ||
+				c.post.state === "failure" ||
+				c.post.state === "error"
+			) {
 				checkRecords.set(c.name, {
 					kind: "check",
 					name: c.name,

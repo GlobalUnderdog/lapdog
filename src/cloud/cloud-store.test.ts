@@ -31,6 +31,8 @@ describe("CloudStore", () => {
 							checks: [
 								{
 									name: "lint",
+									createdAt: runRecord.startedAt,
+									uploader: "sam",
 									state: "failure",
 									description: "failed in 2s (exit 1)",
 									log: {
@@ -62,6 +64,7 @@ describe("CloudStore", () => {
 								},
 							],
 							screens: {
+								url: "https://cloud.test/screens/id",
 								baseSha,
 								headSha: sha,
 								note: "1 changed",
@@ -72,8 +75,13 @@ describe("CloudStore", () => {
 										title: "Button",
 										name: "Primary",
 										status: "changed",
+										githubUrls: {
+											before: "https://github.com/user-attachments/assets/abc",
+											after: null,
+											diff: null,
+										},
 										images: {
-											before: "https://blob.test/before.png",
+											before: null,
 											after: "https://blob.test/after.png",
 											diff: "https://blob.test/diff.png",
 										},
@@ -107,6 +115,8 @@ describe("CloudStore", () => {
 		expect(commit.checks).toEqual([
 			{
 				name: "lint",
+				createdAt: runRecord.startedAt,
+				uploader: "sam",
 				post: {
 					context: "lapdog/lint",
 					state: "failure",
@@ -122,7 +132,11 @@ describe("CloudStore", () => {
 			record: runRecord,
 			hasLog: true,
 		});
+		expect(commit.screens?.results[0].images[0].githubUrl).toBe(
+			"https://github.com/user-attachments/assets/abc",
+		);
 		expect(commit.screens).toMatchObject({
+			url: "https://cloud.test/screens/id",
 			baseSha,
 			headSha: sha,
 			note: "1 changed",
@@ -231,7 +245,12 @@ describe("CloudStore", () => {
 						description: "passed in 1s",
 					},
 				],
-				logs: [{ name: "lint", log: "ok" }],
+				logs: [
+					{
+						name: "lint",
+						log: "ok",
+					},
+				],
 				noUpload: true,
 			}),
 		).toEqual({});

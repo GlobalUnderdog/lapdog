@@ -102,11 +102,16 @@ export class CloudStore implements Store {
 		data: CommitRecordsOutput,
 	): CommitRecords {
 		const checks: StoredCheck[] = data.checks.map((c) => {
+			const key = `${commit}:${c.name}`;
 			if (c.log.status === "ready") {
-				this.checkLogUrls.set(`${commit}:${c.name}`, c.log.readUrl);
+				this.checkLogUrls.set(key, c.log.readUrl);
+			} else {
+				this.checkLogUrls.delete(key);
 			}
 			return {
 				name: c.name,
+				createdAt: c.createdAt,
+				uploader: c.uploader ?? undefined,
 				post: {
 					context: statusContext(c.name),
 					state: c.state,
@@ -142,6 +147,7 @@ export class CloudStore implements Store {
 
 		const screens: StoredScreens | undefined = data.screens
 			? {
+					url: data.screens.url,
 					baseSha: data.screens.baseSha,
 					headSha: data.screens.headSha,
 					note: data.screens.note ?? undefined,
@@ -152,10 +158,11 @@ export class CloudStore implements Store {
 						name: s.name,
 						status: capitalizeStatus(s.status),
 						images: variants.flatMap((variant) =>
-							s.images[variant]
+							s.images[variant] || s.githubUrls[variant]
 								? [
 										{
 											label: capitalizeVariant(variant),
+											githubUrl: s.githubUrls[variant] ?? undefined,
 											file: `${s.id}-${variant}.png`,
 										},
 									]

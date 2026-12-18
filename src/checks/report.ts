@@ -70,8 +70,6 @@ export async function printFailurePreviews(
 			? await store.readCheckLog(sha, result.check.name).catch(() => undefined)
 			: result.log;
 		if (log === undefined) {
-			if (reused && result.stored.targetUrl)
-				console.log(`${result.check.name} result: ${result.stored.targetUrl}`);
 			continue;
 		}
 		if (log.length > 1500) {
@@ -85,7 +83,5 @@ export async function printFailurePreviews(
 			? await store.checkLogPath?.(sha, result.check.name)
 			: localPaths?.get(result.check.name);
 		if (path) console.log(`full log: ${path}`);
-		else if (reused && result.stored.targetUrl)
-			console.log(`${result.check.name} result: ${result.stored.targetUrl}`);
 	}
 }

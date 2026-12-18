@@ -1,4 +1,5 @@
 import { CloudStore } from "../cloud/cloud-store.js";
+import { describeError } from "../cloud/upload-transport.js";
 import type { RunRecord } from "../core/run-record.js";
 import type {
 	CommitRecords,
@@ -101,8 +102,8 @@ export class CLIStore implements Store {
 				localPath: localResult.localPath,
 			};
 			cloudResult = await this.cloud.writeRun(upload);
-		} catch {
-			/* cloud write failures never discard the local write */
+		} catch (error) {
+			return { id: localResult.id, uploadError: describeError(error) };
 		}
 		return {
 			id: localResult.id,
@@ -111,13 +112,14 @@ export class CLIStore implements Store {
 	}
 
 	async writeChecks(input: WriteChecksInput): Promise<ChecksWritten> {
-		const { localPaths }: ChecksWritten = await this.local.writeChecks(input);
+		const { id, localPaths }: ChecksWritten =
+			await this.local.writeChecks(input);
 		if (!input.noUpload) {
 			try {
 				const upload = { ...input, localPaths };
 				return { ...(await this.cloud.writeChecks(upload)), localPaths };
-			} catch {
-				/* cloud write failures never discard the local write */
+			} catch (error) {
+				return { id, localPaths, uploadError: describeError(error) };
 			}
 		}
 		return { localPaths };
@@ -144,6 +146,7 @@ export async function createCLIStore(options?: {
 	const root = await git.repositoryRoot(cwd);
 	const local = await createLocalStore(cwd);
 	const cloud = new CloudStore({
+		deps: { throwOnCreateError: true },
 		resolveRepoContext: async () => {
 			try {
 				const [repo, branch] = await Promise.all([

@@ -139,7 +139,13 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 				title: "Button",
 				name: "Primary",
 				status: "Changed",
-				images: [{ label: "Diff", file: "btn-diff.png" }],
+				images: [
+					{
+						label: "Diff",
+						file: "btn-diff.png",
+						githubUrl: "https://github.com/user-attachments/assets/abc",
+					},
+				],
 			},
 		],
 	});
@@ -147,6 +153,7 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 	const commit = await store.readCommit(sha1);
 	expect(commit.checks).toEqual([
 		{
+			createdAt: expect.stringMatching(/^\d{4}-.*Z$/),
 			name: "ci.yml/test",
 			post: {
 				context: "lapdog/ci.yml/test",
@@ -169,7 +176,11 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 		storybookConfig: ".storybook",
 	});
 	expect(commit.screens?.results[0].images).toEqual([
-		{ label: "Diff", file: "btn-diff.png" },
+		{
+			label: "Diff",
+			file: "btn-diff.png",
+			githubUrl: "https://github.com/user-attachments/assets/abc",
+		},
 	]);
 	const out = commit.screens?.outDir;
 	if (!out) throw new Error("missing screen directory");
@@ -220,8 +231,8 @@ test("worktrees keep history and select the latest result per check and workflow
 	});
 	expect(await a.listChecks(sha1)).toEqual({
 		checks: [
-			{ name: "ci.yml/unit", post: second },
-			{ name: "lint", post: lint },
+			{ name: "ci.yml/unit", post: second, createdAt: expect.any(String) },
+			{ name: "lint", post: lint, createdAt: expect.any(String) },
 		],
 		notRun: [{ ...entry, job: "other" }],
 	});

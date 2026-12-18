@@ -19,7 +19,14 @@ const results = ["one", "two"].map((id) => ({
 	title: "Button",
 	name: id,
 	status: "Changed" as const,
-	images: ["Before", "After", "Diff"].map((label) => ({ file: label, label })),
+	images: ["Before", "After", "Diff"].map((label) => ({
+		file: label,
+		label,
+		githubUrl:
+			label === "After"
+				? "https://github.com/user-attachments/assets/abc"
+				: undefined,
+	})),
 }));
 const uploads = results.flatMap(({ id: storyId }) =>
 	variants.map((variant) => ({
@@ -92,7 +99,12 @@ test("uploads four PNGs at a time, accepts existing blobs and finalizes after fa
 			title,
 			name,
 			status: "changed",
-			images: { beforeBytes: 6, afterBytes: 5, diffBytes: 4 },
+			images: {
+				githubUrls: { after: "https://github.com/user-attachments/assets/abc" },
+				beforeBytes: 6,
+				afterBytes: 5,
+				diffBytes: 4,
+			},
 		})),
 	});
 	expect(peak).toBe(4);

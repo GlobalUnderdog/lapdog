@@ -87,6 +87,7 @@ export async function uploadRun(
 			logBytes: preparedLog?.byteLength,
 		});
 	} catch (error) {
+		if (deps.throwOnCreateError) throw error;
 		reportUploadError(error, {
 			action: "could not upload log",
 			itemLabel: "logs",

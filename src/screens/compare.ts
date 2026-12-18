@@ -2,16 +2,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
+import type { ScreenStory } from "../core/store.js";
 import type { Manifest } from "./capture.js";
 
-export type StoryResult = {
-	id: string;
-	title: string;
-	name: string;
-	status: "Added" | "Removed" | "Changed";
-	images: { label: string; file: string }[];
-};
-
+export type StoryResult = ScreenStory;
 type Capture = { manifest: Manifest; dir: string };
 
 function pad(image: PNG, width: number, height: number) {

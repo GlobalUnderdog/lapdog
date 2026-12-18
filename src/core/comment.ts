@@ -1,6 +1,5 @@
 export const LAPDOG_COMMENT_MARKER = "<!-- lapdog -->";
-export const LAPDOG_SCREENS_START = "<!-- lapdog:screens:start -->";
-export const LAPDOG_SCREENS_END = "<!-- lapdog:screens:end -->";
+
 export const MAX_COMMENT_CHARS = 65_000;
 
 export type CommentCheck = {
@@ -31,33 +30,14 @@ export type CommentNotRun = {
 	reason: string;
 };
 
-export type PreservedScreens = {
-	bullet?: string;
-	block?: string;
-};
-
 export type EmojiCommentInput = {
 	sha: string;
 	checks: CommentCheck[];
 	notRun?: CommentNotRun[];
 	screens?: CommentScreens;
-	preservedScreens?: PreservedScreens;
+
 	marker?: string;
 };
-
-export function extractScreensFromComment(
-	body: string,
-): PreservedScreens | undefined {
-	const bullet = body.match(/^- [^\n]*`lapdog\/screens\/[^`]+`[^\n]*$/m)?.[0];
-	const start = body.indexOf(LAPDOG_SCREENS_START);
-	const end = start >= 0 ? body.indexOf(LAPDOG_SCREENS_END, start) : -1;
-	const block =
-		start >= 0 && end > start
-			? body.slice(start, end + LAPDOG_SCREENS_END.length)
-			: undefined;
-	if (!(bullet || block)) return undefined;
-	return { bullet, block };
-}
 
 function formatInt(value: number): string {
 	const str = String(Math.max(0, Math.floor(value)));
@@ -129,7 +109,7 @@ function renderScreensSection(screens: CommentScreens): string {
 		);
 		const [first, second, overlay] = rendered;
 		if (!overlay) {
-			if (first) parts.push(`${heading}\n\n${first}`);
+			parts.push([heading, ...rendered].join("\n\n"));
 			continue;
 		}
 		parts.push(
@@ -171,15 +151,8 @@ export function renderEmojiComment(
 					? input.screens.note
 					: "no changes";
 		bullets.push(`- ${icon} \`${input.screens.context}\` ${desc}`);
-	} else if (input.preservedScreens?.bullet) {
-		bullets.push(input.preservedScreens.bullet);
 	}
-	const renderedScreens = input.screens
-		? renderScreensSection(input.screens)
-		: "";
-	const screensBlock = renderedScreens
-		? `${LAPDOG_SCREENS_START}\n${renderedScreens}\n${LAPDOG_SCREENS_END}`
-		: (input.preservedScreens?.block ?? "");
+	const screensBlock = input.screens ? renderScreensSection(input.screens) : "";
 	const footer =
 		"<sub>Posted by [lapdog](https://lapdog.globalunderdog.com) from the Author's machine.</sub>";
 
@@ -235,7 +208,7 @@ export type ShareBadgeRecord =
 			kind: "check";
 			name: string;
 			runId: string;
-			state: "success" | "failure";
+			state: "success" | "failure" | "error";
 	  }
 	| {
 			kind: "screens";

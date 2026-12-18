@@ -14,7 +14,7 @@ import type { artifact } from "./schema.js";
 
 type FileInput =
 	| Attachment
-	| { name: string; source: string; mediaType: string };
+	| { name: string; source: string; githubUrl?: string; mediaType: string };
 
 export async function stageFiles(
 	root: string,
@@ -44,6 +44,7 @@ export async function stageFiles(
 				id: randomUUID(),
 				pathname: [producer, id, name].join("/"),
 				contentType: mediaType,
+				githubUrl: "source" in file ? file.githubUrl : undefined,
 				sizeBytes: (await stat(path)).size,
 			});
 		}

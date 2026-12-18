@@ -36,8 +36,11 @@ export function readRun(row: typeof commandRun.$inferSelect) {
 		}),
 	};
 }
-export function readCheck(row: typeof checkResult.$inferSelect) {
+export function readCheck(
+	row: typeof checkResult.$inferSelect & { createdAt: Date },
+) {
 	return {
+		createdAt: row.createdAt.toISOString(),
 		name: row.name,
 		post: {
 			context: statusContext(row.name),
@@ -59,7 +62,7 @@ const labels = {
 } as const;
 export function readStory(
 	row: typeof screenStory.$inferSelect,
-	paths: Array<string | null>,
+	paths: Array<{ pathname: string; githubUrl: string | null } | null>,
 ): ScreenStory {
 	const status = z.enum(screenStory.status.enumValues).parse(row.status);
 	return {
@@ -73,7 +76,8 @@ export function readStory(
 				: [
 						{
 							label: ["Before", "After", "Diff"][i],
-							file: imageFile.parse(basename(path)),
+							file: imageFile.parse(basename(path.pathname)),
+							githubUrl: path.githubUrl ?? undefined,
 						},
 					],
 		),

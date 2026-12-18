@@ -1,13 +1,10 @@
 import { join } from "node:path";
-import { type CommentScreens, LAPDOG_COMMENT_MARKER } from "../core/comment.js";
-import type { Store } from "../core/store.js";
 import {
 	deleteMarkerComments,
 	type GitHubRepo,
 	uploadPngAttachments,
-	upsertComment,
 } from "../lib/clis/gh.js";
-import { buildPrComment } from "../lib/pr-comment.js";
+
 import type { StoryResult } from "./compare.js";
 import { MARKER as LEGACY_MARKER } from "./report.js";
 
@@ -21,54 +18,24 @@ export function parseGitHubRemote(url: string): GitHubRepo {
 export async function publishReport(
 	repo: GitHubRepo,
 	pr: number,
-	report: {
-		base: string;
-		head: string;
-		results: StoryResult[];
-		outDir: string;
-		store?: Store;
-		storybookConfig?: string;
-		note?: string;
-		cloudUrl?: string;
-	},
-): Promise<string> {
-	const { base, head, results, outDir, note } = report;
+	report: { results: StoryResult[]; outDir: string },
+): Promise<void> {
+	const { results, outDir } = report;
 	const imagePath = (file: string) => join(outDir, file);
 	const files = results.flatMap(({ images }) =>
 		images.map(({ file }) => imagePath(file)),
 	);
 	const urls = await uploadPngAttachments(repo, files);
-	const fileUrlMap: Record<string, string> = {};
 	for (const story of results) {
-		for (const { file } of story.images) {
-			const url = urls.get(imagePath(file));
-			if (!url) throw new Error(`Missing GitHub attachment for ${file}`);
-			fileUrlMap[file] = url;
+		for (const image of story.images) {
+			const url = urls.get(imagePath(image.file));
+			if (!url) throw new Error(`Missing GitHub attachment for ${image.file}`);
+			image.githubUrl = url;
 		}
 	}
-	const storybookConfig = report.storybookConfig ?? ".storybook";
-	const screensSection: CommentScreens = {
-		context: `lapdog/screens/${storybookConfig}`,
-		baseSha: base,
-		headSha: head,
-		note,
-		cloudUrl: report.cloudUrl,
-		stories: results.map((story) => ({
-			title: story.title,
-			name: story.name,
-			status: story.status,
-			images: story.images.map(({ label, file }) => ({
-				label,
-				url: fileUrlMap[file],
-			})),
-		})),
-	};
-	const body = await buildPrComment(head, screensSection, report.store);
-	const commentUrl = upsertComment(repo, pr, body, LAPDOG_COMMENT_MARKER);
 	try {
 		deleteMarkerComments(repo, pr, LEGACY_MARKER);
 	} catch {
 		/* best-effort cleanup of legacy comment */
 	}
-	return commentUrl;
 }

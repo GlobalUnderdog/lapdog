@@ -4,6 +4,7 @@ import { relative, resolve } from "node:path";
 import process from "node:process";
 import type { Ports } from "../core/ports.js";
 import {
+	latestFromStore,
 	pendingStatus,
 	type StatusPost,
 	statusContext,
@@ -29,7 +30,7 @@ import {
 	waitForInFlightCommands,
 } from "../lib/clis/process.js";
 import { changedFiles, dirtyTreeMessage, push, repoSlug } from "../lib/git.js";
-import { postStatus, statuses } from "../lib/github.js";
+import { postStatus } from "../lib/github.js";
 import { lockAndReExec } from "../lib/lock.js";
 import { postPrComment } from "../lib/pr-comment.js";
 import { ActEventTracker } from "./act-events.js";
@@ -483,7 +484,16 @@ export async function runChecks(options: Options, ports: Ports) {
 		recordSwap("stateful-installed");
 		recordSwap("early-removed");
 		stopEarlySignals();
-		const latestStatuses = await statuses(info.sha);
+		const store = await createCLIStore();
+		const latestStatuses = await store
+			.listChecks(info.sha)
+			.then(({ checks }) => latestFromStore(checks))
+			.catch((error) => {
+				console.error(
+					`warning: could not read earlier results (${errorMessage(error)}); running every selected Check`,
+				);
+				return latestFromStore([]);
+			});
 		const changed = await changedFiles(info.defaultBranch);
 		const plan = planRun(info.checks, {
 			only: options.only,
@@ -494,12 +504,12 @@ export async function runChecks(options: Options, ports: Ports) {
 		state.toRun = plan.run;
 		for (const check of plan.run) {
 			const status = latestStatuses.get(statusContext(check.name));
-			if (status?.state === "pending" || status?.state === "error")
+			if (status?.state === "error")
 				console.error(
-					`${check.name}  latest status on GitHub is ${status.state} (${status.description}); running it again`,
+					`${check.name}  latest result is ${status.state} (${status.description}); running it again`,
 				);
 		}
-		const store = await createCLIStore();
+
 		if (state.stop.signal.aborted) return;
 		const { results: ran, announceFailures } = info.workflow
 			? await runWorkflowWithAct(
@@ -582,6 +592,10 @@ export async function runChecks(options: Options, ports: Ports) {
 					written.localPaths,
 				);
 				printSummary();
+				if (written.uploadError)
+					console.error(
+						`warning: results not uploaded (${written.uploadError}); a signed-in rerun will not reuse them`,
+					);
 				if (written.url) {
 					await Promise.all(
 						result.posts.map((post) =>

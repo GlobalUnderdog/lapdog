@@ -3,7 +3,7 @@ import { createCLIStore } from "./cli-store.js";
 import * as git from "./clis/git.js";
 import { execute, temporary } from "./execute.js";
 import { repoSlug } from "./git.js";
-import { publishStatus, readStatuses } from "./github.js";
+import { publishStatus } from "./github.js";
 
 // The clock is independent of the caller's working directory.
 export function realPorts(_cwd?: string): Ports {
@@ -25,7 +25,6 @@ export async function runPorts(signal: AbortSignal): Promise<RunPorts> {
 		postStatus: publishStatus,
 		repo: repoSlug,
 		commit: (ref) => git.resolveCommit(root, ref),
-		statuses: readStatuses,
 		status: git.workingTreeStatus,
 		add: git.addDetachedWorktree,
 		remove: git.removeWorktree,

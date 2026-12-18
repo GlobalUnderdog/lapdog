@@ -10,6 +10,7 @@ export const artifactColumns = () => ({
 	pathname: text("pathname").notNull().unique(),
 	contentType: text("content_type").notNull(),
 	sizeBytes: integer("size_bytes"),
+	githubUrl: text("github_url"),
 	createdAt: timestamp("created_at").notNull().default(now),
 });
 export const checkRunColumns = () => ({

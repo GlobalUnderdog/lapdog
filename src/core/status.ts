@@ -1,3 +1,5 @@
+import type { StoredCheck } from "./store.js";
+
 export type StatusPost = {
 	context: string;
 	state: "pending" | "success" | "failure" | "error";
@@ -49,13 +51,21 @@ export function failedStatus(
 	};
 }
 
-export type LatestStatus = Pick<
-	StatusPost,
-	"state" | "description" | "targetUrl"
-> & {
+export type LatestStatus = Pick<StatusPost, "state" | "description"> & {
 	createdAt?: string;
 	creator?: string;
 };
+
+export function latestFromStore(
+	checks: readonly StoredCheck[],
+): Map<string, LatestStatus> {
+	return new Map(
+		checks.map(({ post, createdAt, uploader }) => [
+			post.context,
+			{ ...post, createdAt, creator: uploader },
+		]),
+	);
+}
 
 export type FinalStatus =
 	| { status: "passed"; duration?: number }

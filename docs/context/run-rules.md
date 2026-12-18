@@ -12,7 +12,7 @@ The [Check states](check-states.md) page lists every state a Check passes throug
 The Runner applies these rules in order and keeps Checks in `lapdog.yml` list order.
 
 1. Select all Checks by default. With `--only`, select the named Checks and their transitive dependencies.
-2. Reuse the latest final `lapdog/<check>` result on this SHA unless `--force` is set. A blocked result is eligible only if all the dependencies it names still have failed or blocked results. Pending and interrupted statuses are eligible for execution.
+2. Reuse the latest result in the Store for each Check on this SHA unless `--force` is set. A blocked result is eligible only if all the dependencies it names still have failed or blocked results. Missing, pending, interrupted and error results run again.
 3. For each remaining Check with `run_if_changed`, skip it if the diff contains no matching path. For each path, the last matching glob wins. A leading `!` excludes the path. When the diff is unavailable, the Check remains eligible.
 4. Restore every transitive dependency of a Check that will run. Dependencies override both skip rules because the current worktree may need their output.
 5. Reconsider blocked results when a named dependency is scheduled. Add eligible Checks and their dependencies until the run set stops growing.

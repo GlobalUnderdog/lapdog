@@ -60,7 +60,7 @@ Each run has an `id`, a nullable `branch` (null for detached HEAD) and a `create
 | `command_run`  | The 10-hex-digit `id` identifies a command on `sha`. Replay uses `name`, JSON argument array `argv` and repository-relative `cwd`. Results include `state`, `description`, `outcome` (passed, failed or timed-out), `exit_code`, `duration_ms`, `started_at` and optional `log_artifact_id`. |
 | `screen_run`   | `base_sha` and `head_sha` identify the comparison. `note` and `storybook_config` describe the report.                                                                                                                                                                                        |
 | `screen_story` | `screen_run_id`, `story_id`, `title`, `name`, `status` (changed, added or removed) and optional `before_artifact_id`, `after_artifact_id` and `diff_artifact_id` identify each story and its images.                                                                                         |
-| `artifact`     | Each file has an `id`, `pathname`, `content_type`, `size_bytes` and `created_at`. Artifact references point to this table's `id`.                                                                                                                                                            |
+| `artifact`     | Each file has an `id`, `pathname`, `content_type`, `size_bytes` and `created_at`. Screenshots can also have a durable GitHub attachment link in `github_url`.                                                                                                                                |
 
 Paths in `artifact.pathname` are relative to `attachments/` beside the database. Check logs live in `checks/<id>/<name>.log`, including workflow subdirectories. Command output and extra files live in `run/<id>/`, with the log named `output.log`. Story PNGs live in `screens/<id>/`.
 
@@ -96,7 +96,7 @@ matches 4ab31c2: passed
 
 Running at HEAD requires a clean tree. A different commit runs in a temporary detached worktree with only committed files, so you may need to install dependencies. Without arguments, supply `--name` to look up the latest Record or replay its command with `--force`. With arguments, the name defaults to the command name and its arguments up to the first flag. Changing the arguments or repository-relative working directory runs a new command. `--force` compares the new outcome with the previous Record when one exists. Set environment variables and timeouts again when replaying.
 
-Records live in `.git/lapdog/lapdog.db` and include the command, commit, outcome, duration, and output log. Write extra files to `$LAPDOG_ATTACH_DIR` to collect them as Attachments. `--status` posts `lapdog/run/<name>` to GitHub. For a reused Record, it posts the final result only if the latest GitHub status differs. When signed in (`lapdog auth login`), a fresh run also uploads its Record and output log (up to 10 MB) unless `--no-upload` is passed; a reused result is not uploaded. Upload failures warn on stderr and never change the exit code.
+Records live in `.git/lapdog/lapdog.db` and include the command, commit, outcome, duration, and output log. Write extra files to `$LAPDOG_ATTACH_DIR` to collect them as Attachments. `--status` posts `lapdog/run/<name>` to GitHub. For a reused Record, it posts the final result once each time you request `--status`. When signed in (`lapdog auth login`), a fresh run also uploads its Record and output log (up to 10 MB) unless `--no-upload` is passed; a reused result is not uploaded. Upload failures warn on stderr and never change the exit code.
 
 The exit code follows the command. A timeout exits 124, and lapdog errors exit 2. Ctrl-C during execution exits 130, writes no Record, and changes a pending status to `error`.
 
@@ -275,7 +275,9 @@ posted 4 Commit Statuses to 8d41e07; all 4 Checks passed
 
 ## Re-run on the same commit
 
-Lapdog reuses the latest passing, failed, timed-out, or path-skipped result for each `lapdog/<check>` context on this commit. A blocked result is reusable while all named dependencies are still failed or blocked and none is scheduled to run. Pending and interrupted Checks run again.
+Signed in, `checks` and `run` look for earlier results in your Workspace’s Cloud Store. Signed out, they use the Local Store on this machine. A signed-in rerun cannot reuse a result that stayed local after `--no-upload` or a failed upload.
+
+Lapdog reuses the latest passing, failed, timed-out, or path-skipped result for each `lapdog/<check>` context on this commit. A blocked result is reusable while all named dependencies are still failed or blocked and none is scheduled to run. Pending and interrupted Checks and Checks with runner errors run again.
 
 ```console
 $ lapdog checks
@@ -285,7 +287,7 @@ build  blocked  depends on unit, reused
 0 Checks run on a41e0d7; 1 failed, 1 blocked. --force runs them again
 ```
 
-A reused failure still exits 1. Lapdog previews its local log when available and otherwise prints the URL from its Commit Status. If every result is reused, lapdog leaves Commit Statuses and the PR comment alone.
+A reused failure still exits 1. Lapdog previews the stored log when available. If every result is reused, lapdog leaves Commit Statuses and the PR comment alone.
 
 Use `--force` to rerun selected Checks. Path filters still apply.
 

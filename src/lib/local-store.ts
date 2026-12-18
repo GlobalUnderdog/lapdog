@@ -193,6 +193,7 @@ export class LocalStore implements Store {
 		const ranked = db
 			.select({
 				...getTableColumns(checkResult),
+				createdAt: checkRun.createdAt,
 				rank: sql<number>`row_number() over (partition by ${checkResult.name} order by ${checkRun.createdAt} desc, ${checkRun}.rowid desc)`.as(
 					"rank",
 				),
@@ -315,13 +316,7 @@ export class LocalStore implements Store {
 			outDir: join(this.attachments, "screens", run.id),
 			results: rows.flatMap((row) =>
 				row.screen_story
-					? [
-							readStory(row.screen_story, [
-								row.before?.pathname ?? null,
-								row.after?.pathname ?? null,
-								row.diff?.pathname ?? null,
-							]),
-						]
+					? [readStory(row.screen_story, [row.before, row.after, row.diff])]
 					: [],
 			),
 		};
@@ -331,7 +326,8 @@ export class LocalStore implements Store {
 		const db = await this.db;
 		const id = randomUUID();
 		const files = input.results.flatMap((story) =>
-			story.images.map(({ file }) => ({
+			story.images.map(({ file, githubUrl }) => ({
+				githubUrl,
 				name: imageFile.parse(file),
 				source: join(input.outDir, file),
 				mediaType: "image/png",

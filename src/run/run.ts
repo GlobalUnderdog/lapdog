@@ -75,14 +75,8 @@ export async function run(
 		const { id, record } = previous;
 		ports.log(reusedSummary(record, id, ports.now()));
 		if (options.status) {
-			const post = resultPost(record);
-			const latest = (await ports.statuses(commit)).get(post.context);
 			ports.signal.throwIfAborted();
-			if (
-				latest?.state !== post.state ||
-				latest.description !== post.description
-			)
-				await postResult(ports, record);
+			await postResult(ports, record);
 		}
 		return record;
 	}
@@ -149,6 +143,10 @@ async function recordRun(
 			files,
 			noUpload: options.noUpload,
 		});
+		if (written.uploadError)
+			ports.log(
+				`warning: results not uploaded (${written.uploadError}); a signed-in rerun will not reuse them`,
+			);
 		id = written.id;
 		ports.log(summary(record, id));
 	} catch (error) {

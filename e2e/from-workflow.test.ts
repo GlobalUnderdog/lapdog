@@ -59,7 +59,7 @@ async function createRepoFixture(workflowYaml: string) {
 	git(["commit", "-q", "-m", "add workflow"], repo);
 	const sha = git(["rev-parse", "HEAD"], repo);
 
-	// Fake gh CLI: supports auth token, status posting, status listing, pr list
+	// Fake gh CLI: supports auth token, status posting, pr list
 	const fakeGh = join(binDir, "gh");
 	await writeFile(
 		fakeGh,
@@ -89,15 +89,6 @@ async function createRepoFixture(workflowYaml: string) {
 					}
 					fs.appendFileSync(logFile, JSON.stringify(post) + String.fromCharCode(10));
 					console.log("{}");
-					process.exit(0);
-				}
-				if (endpoint.includes("/commits/") && endpoint.includes("/status")) {
-					const lines = fs.existsSync(logFile)
-						? fs.readFileSync(logFile, "utf8").trim().split(String.fromCharCode(10)).filter(Boolean).map((l) => JSON.parse(l))
-						: [];
-					const latest = new Map();
-					for (const p of lines) latest.set(p.context, { ...p, created_at: "2026-12-16T18:00:00Z" });
-					console.log(JSON.stringify({ statuses: [...latest.values()] }));
 					process.exit(0);
 				}
 				if (endpoint.includes("/pulls")) {
@@ -306,6 +297,42 @@ describe("lapdog checks --from-workflow (fake act)", () => {
 		expect(second.stdout).toContain("0 Checks run");
 	});
 
+	test("a forced act error replaces a pass and runs again", async () => {
+		const fx = await createRepoFixture(sampleWorkflow);
+		const env = {
+			...process.env,
+			PATH: `${fx.binDir}:${process.env.PATH}`,
+			FAKE_GH_LOG: fx.ghLog,
+			LAPDOG_ACT_TMPDIR: fx.actTmp,
+		};
+		const run = (...args: string[]) =>
+			spawnSync(
+				process.execPath,
+				[
+					BIN,
+					"checks",
+					"--from-workflow",
+					".github/workflows/ci.yml",
+					"--no-lock",
+					"--no-upload",
+					"--only",
+					"ci.yml/lint",
+					...args,
+				],
+				{ cwd: fx.repo, env, encoding: "utf8" },
+			);
+		const pass = [{ jobID: "lint", jobResult: "success", msg: "passed" }];
+		await installFakeAct(fx.binDir, pass);
+		const first = run();
+		expect(first.status, first.stderr).toBe(0);
+		await installFakeAct(fx.binDir, [], 1);
+		expect(run("--force").status).toBe(1);
+		await installFakeAct(fx.binDir, pass);
+		const retry = run();
+		expect(retry.stderr).toContain("latest result is error");
+		expect(retry.stdout).not.toContain("reused");
+		expect(retry.status).toBe(0);
+	});
 	test("blocks downstream job when upstream job fails", async () => {
 		const fx = await createRepoFixture(sampleWorkflow);
 		await installFakeAct(

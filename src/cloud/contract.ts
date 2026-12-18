@@ -32,7 +32,8 @@ export const ShaSchema = z
 	.string()
 	.regex(/^[0-9a-f]{40}$/, "Commit SHA must be a 40-character hex string");
 
-export const CheckStateSchema = z.enum(["success", "failure"]);
+const RunStateSchema = z.enum(["success", "failure"]);
+export const CheckStateSchema = RunStateSchema.or(z.literal("error"));
 export const RunOutcomeSchema = z.enum(["passed", "failed", "timed-out"]);
 
 export const NotRunInputSchema = z.object({
@@ -68,7 +69,7 @@ export const CreateRunInputSchema = z.object({
 	name: CheckNameSchema,
 	argv: z.array(z.string()).min(1),
 	cwd: RelativeCwdSchema,
-	state: CheckStateSchema,
+	state: RunStateSchema,
 	description: z.string(),
 	outcome: RunOutcomeSchema.optional(),
 	exitCode: z.number().int().nullable().optional(),
@@ -154,6 +155,9 @@ export type Variant = z.infer<typeof VariantSchema>;
 export const StoryIdSchema = z.string().regex(/^[a-z0-9_-]+$/);
 const imageKey = z.object({ storyId: StoryIdSchema, variant: VariantSchema });
 const bytes = z.number().int().nonnegative().optional();
+const GithubAttachmentSchema = z
+	.url()
+	.regex(/^https:\/\/github\.com\/user-attachments\/assets\/[\w-]+$/);
 export const CreateScreensInputSchema = z.object({
 	repo: RepoSchema,
 	baseSha: ShaSchema,
@@ -169,6 +173,9 @@ export const CreateScreensInputSchema = z.object({
 				name: z.string(),
 				status: z.enum(["changed", "added", "removed"]),
 				images: z.object({
+					githubUrls: z
+						.partialRecord(VariantSchema, GithubAttachmentSchema)
+						.optional(),
 					beforeBytes: bytes,
 					afterBytes: bytes,
 					diffBytes: bytes,
@@ -196,7 +203,7 @@ const PresentCheckSchema = z.object({
 const PresentRunSchema = z.object({
 	name: z.string(),
 	localId: z.string(),
-	state: CheckStateSchema,
+	state: RunStateSchema,
 	description: z.string(),
 });
 const PresentScreensSchema = z.object({
@@ -217,6 +224,8 @@ const CloudLogReadSchema = z.union([
 export const CommitRecordsOutputSchema = z.object({
 	checks: z.array(
 		z.object({
+			createdAt: z.iso.datetime(),
+			uploader: z.string().nullable(),
 			name: z.string(),
 			state: CheckStateSchema,
 			description: z.string(),
@@ -236,7 +245,7 @@ export const CommitRecordsOutputSchema = z.object({
 			name: z.string(),
 			argv: z.array(z.string()).min(1),
 			cwd: z.string(),
-			state: CheckStateSchema,
+			state: RunStateSchema,
 			description: z.string(),
 			outcome: RunOutcomeSchema,
 			exitCode: z.number().int().nullable(),
@@ -247,6 +256,7 @@ export const CommitRecordsOutputSchema = z.object({
 	),
 	screens: z
 		.object({
+			url: z.url(),
 			baseSha: ShaSchema,
 			headSha: ShaSchema,
 			note: z.string().nullable(),
@@ -257,6 +267,10 @@ export const CommitRecordsOutputSchema = z.object({
 					title: z.string(),
 					name: z.string(),
 					status: z.enum(["changed", "added", "removed"]),
+					githubUrls: z.record(
+						VariantSchema,
+						GithubAttachmentSchema.nullable(),
+					),
 					images: z.record(VariantSchema, z.url().nullable()),
 				}),
 			),

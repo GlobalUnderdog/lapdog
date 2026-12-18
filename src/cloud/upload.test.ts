@@ -67,8 +67,8 @@ describe("uploadChecks", () => {
 			},
 			{
 				context: "lapdog/unit",
-				state: "failure" as const,
-				description: "failed in 7s (exit 1)",
+				state: "error" as const,
+				description: "act error",
 			},
 			{
 				context: "lapdog/build",
@@ -196,8 +196,8 @@ describe("uploadChecks", () => {
 				},
 				{
 					name: "unit",
-					state: "failure",
-					description: "failed in 7s (exit 1)",
+					state: "error",
+					description: "act error",
 					logBytes: 10,
 				},
 				{

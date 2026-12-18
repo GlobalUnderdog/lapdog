@@ -157,6 +157,8 @@ describe("CLIStore", () => {
 		const cloud = mockStore();
 		local.writeRun.mockResolvedValue({ id: "local-run-1" });
 		cloud.writeRun.mockRejectedValue(new Error("network down"));
+		local.writeChecks.mockResolvedValue({ id: "local" });
+		cloud.writeChecks.mockRejectedValue(new Error("offline"));
 
 		const store = new CLIStore({
 			local,
@@ -166,8 +168,11 @@ describe("CLIStore", () => {
 
 		expect(await store.writeRun({ record: runRecord, files: [] })).toEqual({
 			id: "local-run-1",
-			url: undefined,
+			uploadError: "network down",
 		});
+		expect(await store.writeChecks({ sha, posts: [], logs: [] })).toMatchObject(
+			{ id: "local", uploadError: "offline" },
+		);
 	});
 
 	it("skips cloud write when noUpload is true", async () => {
