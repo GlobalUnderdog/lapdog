@@ -50,7 +50,14 @@ async function releaseRepo() {
 	]) {
 		execFileSync("cp", [join(process.cwd(), file), root]);
 	}
-	for (const directory of ["src", "scripts", "bin", "lint", "drizzle"]) {
+	for (const directory of [
+		"src",
+		"scripts",
+		"bin",
+		"lint",
+		"drizzle",
+		"skills",
+	]) {
 		execFileSync("cp", ["-R", join(process.cwd(), directory), root]);
 	}
 	await symlink(
