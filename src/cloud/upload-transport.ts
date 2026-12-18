@@ -1,16 +1,16 @@
 import { ORPCError } from "@orpc/client";
+import { MAX_LOG_BYTES } from "../core/records.js";
+import { CloudStoreError } from "../core/store.js";
 import type { FetchLike } from "../lib/auth-client.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
 import { isPublic } from "../lib/clis/gh.js";
 import { type CloudClient, createCloudClient } from "./client.js";
-import { MAX_LOG_BYTES } from "./contract.js";
 
 export const API_TIMEOUT_MS = 30_000;
 export const PUT_TIMEOUT_MS = 60_000;
 
 export interface UploadDeps {
-	throwOnCreateError?: boolean;
-	strict?: boolean;
+	requireApp?: boolean;
 	apiUrl?: string;
 	resolveToken?: (
 		apiUrl: string,
@@ -30,7 +30,6 @@ export interface UploadContext {
 	stderr: (line: string) => void;
 	putTimeoutMs: number;
 	maxLogBytes: number;
-	strict: boolean;
 }
 
 const encoder = new TextEncoder();
@@ -131,12 +130,15 @@ export async function putBlob(
 export async function resolveUploadContext(
 	repo: string,
 	deps: UploadDeps = {},
-): Promise<UploadContext | null> {
+): Promise<UploadContext> {
 	const apiUrl = deps.apiUrl ?? resolveApiUrl();
 	const tokenResolver = deps.resolveToken ?? resolveToken;
 	const auth = await tokenResolver(apiUrl);
 	if (!auth) {
-		return null;
+		throw new CloudStoreError(
+			"not_authenticated",
+			"not authenticated with lapdog cloud",
+		);
 	}
 
 	const fetchImpl = deps.fetchImpl ?? fetch;
@@ -145,12 +147,12 @@ export async function resolveUploadContext(
 	const apiTimeoutMs = deps.apiTimeoutMs ?? API_TIMEOUT_MS;
 	const putTimeoutMs = deps.putTimeoutMs ?? PUT_TIMEOUT_MS;
 	const maxLogBytes = deps.maxLogBytes ?? MAX_LOG_BYTES;
-	const strict = Boolean(deps.strict);
+	const requireApp = deps.requireApp ?? !(await isPublic(repo));
 
 	const client = createCloudClient({
 		apiUrl,
 		token: auth.token,
-		requireApp: !(strict || (await isPublic(repo))),
+		requireApp,
 		fetchImpl,
 		timeoutMs: apiTimeoutMs,
 	});
@@ -162,34 +164,31 @@ export async function resolveUploadContext(
 		stderr,
 		putTimeoutMs,
 		maxLogBytes,
-		strict,
 	};
 }
 
-export function reportUploadError(
+export function classifyCloudError(
 	error: unknown,
-	options: {
-		action: string;
-		itemLabel: string;
-		localLocation?: string;
-		strict?: boolean;
-		stderr: (line: string) => void;
-	},
-): void {
-	if (options.strict) {
-		throw error;
+	localLocation?: string,
+): CloudStoreError {
+	if (error instanceof CloudStoreError) {
+		return error;
 	}
 	if (isMissingAppError(error)) {
-		return;
+		return new CloudStoreError(
+			"missing_app",
+			"Automatic upload requires a GitHub App installation",
+			{ localLocation },
+		);
 	}
 	if (isUnauthenticatedError(error)) {
-		options.stderr(
-			`warning: lapdog login expired; run lapdog auth login to upload ${options.itemLabel}`,
+		return new CloudStoreError(
+			"unauthenticated",
+			"lapdog login expired; run lapdog auth login",
+			{ localLocation },
 		);
-		return;
 	}
-	const suffix = options.localLocation ? `; ${options.localLocation}` : "";
-	options.stderr(
-		`warning: ${options.action} (${describeError(error)})${suffix}`,
-	);
+	return new CloudStoreError("upload_failed", describeError(error), {
+		localLocation,
+	});
 }

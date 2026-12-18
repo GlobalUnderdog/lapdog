@@ -1,8 +1,5 @@
-import {
-	type RunRecord,
-	runRecord,
-	runResultPost,
-} from "../core/run-record.js";
+import { type RunRecord, RunRecordSchema } from "../core/records.js";
+import { runResultPost } from "../core/run-record.js";
 import { elapsedSince } from "../lib/elapsed.js";
 
 export function defaultName(argv: string[]) {
@@ -44,7 +41,7 @@ export function completedRecord(
 	end: Date,
 	exitCode: number | null,
 ): RunRecord {
-	return runRecord.parse({
+	return RunRecordSchema.parse({
 		...request,
 		version: 1,
 		startedAt: start.toISOString(),

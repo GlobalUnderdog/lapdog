@@ -169,11 +169,6 @@ test("rejects dirty HEAD, reuses a failure, and compares a forced replacement", 
 	expect(missing.status).toBe(2);
 	expect(missing.stderr).toContain('no run "example"');
 	expect(cli("run").stderr).toContain("--name is required");
-	const removed = cli("rerun", "abc");
-	expect(removed.status).toBe(2);
-	expect(removed.stderr).toContain(
-		"rerun was removed; use lapdog run --commit <sha> --name <name> --force",
-	);
 	const initial = cli("run", "--name", "example", "--", "sh", "-c", "exit 17");
 	expect(initial.status, initial.stderr).toBe(17);
 	const [id] = readdirSync(runs);
@@ -288,7 +283,12 @@ test("uploads a fresh run when signed in, skips reused runs and --no-upload", as
 					JSON.stringify({
 						id: "e2e_run_1",
 						url: `${origin}/workspace/ws-1/runs/e2e_run_1`,
-						uploadUrl: `${origin}/blob/put/e2e_run_1`,
+						uploads: [
+							{
+								attachmentKey: "output.log",
+								uploadUrl: `${origin}/blob/put/e2e_run_1`,
+							},
+						],
 					}),
 				);
 				return;
@@ -300,7 +300,7 @@ test("uploads a fresh run when signed in, skips reused runs and --no-upload", as
 			}
 			if (method === "POST" && url === "/api/v1/runs/e2e_run_1/finalize") {
 				res.writeHead(200, { "Content-Type": "application/json" });
-				res.end(JSON.stringify({ missing: false }));
+				res.end(JSON.stringify({ missing: [] }));
 				return;
 			}
 			res.writeHead(404);

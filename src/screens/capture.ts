@@ -43,7 +43,7 @@ export async function buildStorybook(
 
 	ports.signal.throwIfAborted();
 	const output = join(dir, options.output);
-	const buildMarker = join(output, ".visual-diff-sha");
+	const buildMarker = join(output, ".lapdog-screens-sha");
 	if ((await readFile(buildMarker, "utf8").catch(() => "")) === sha) {
 		return output;
 	}

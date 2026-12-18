@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { RunRecord } from "../core/run-record.js";
+import type { RunRecord } from "../core/records.js";
 import { CloudStore } from "./cloud-store.js";
 
 const sha = "a".repeat(40);
@@ -136,8 +136,12 @@ describe("CloudStore", () => {
 			storybookConfig: "apps/cloud/.storybook",
 		});
 
-		expect(await store.readCheckLog(sha, "lint")).toBe("lint fail");
-		expect(await store.readRunLog(sha, "abc123")).toBe("migrated ok\n");
+		expect(
+			await store.readLog({ kind: "check", commit: sha, name: "lint" }),
+		).toEqual({ content: "lint fail" });
+		expect(
+			await store.readLog({ kind: "run", commit: sha, id: "abc123" }),
+		).toEqual({ content: "migrated ok\n" });
 		expect(await store.latestRun(sha, "migrate")).toEqual({
 			id: "abc123",
 			record: runRecord,
@@ -165,46 +169,74 @@ describe("CloudStore", () => {
 		await expect(noAuth.readCommit(sha)).rejects.toThrow(/not authenticated/);
 	});
 
-	it("skips writeRun cleanly when unauthenticated without warning", async () => {
-		const stderr = vi.fn();
+	it("throws not_authenticated when writing unauthenticated without resolving repo", async () => {
 		const resolveRepoContext = vi.fn();
 		const store = new CloudStore({
 			deps: {
 				apiUrl: "https://cloud.test",
 				resolveToken: async () => null,
-				stderr,
 			},
 			resolveRepoContext,
 		});
-		const result = await store.writeRun({
-			localId: "abc123",
-			record: runRecord,
-			files: [],
-		});
-		expect(result).toEqual({ id: "abc123" });
+		await expect(
+			store.writeRun({
+				localId: "abc123",
+				record: runRecord,
+				files: [],
+			}),
+		).rejects.toMatchObject({ code: "not_authenticated" });
+		await expect(
+			store.writeChecks({
+				sha,
+				checks: [
+					{ name: "lint", outcome: { status: "passed", durationMs: 0 } },
+				],
+				logs: [],
+			}),
+		).rejects.toMatchObject({ code: "not_authenticated" });
+		await expect(
+			store.writeScreens({
+				baseSha,
+				headSha: sha,
+				results: [],
+				outDir: "/tmp/out",
+			}),
+		).rejects.toMatchObject({ code: "not_authenticated" });
 		expect(resolveRepoContext).not.toHaveBeenCalled();
-		expect(stderr).not.toHaveBeenCalled();
 	});
 
-	it("warns when authenticated writeRun has no GitHub origin", async () => {
-		const stderr = vi.fn();
+	it("throws missing_origin uniformly when authenticated writes lack a GitHub origin", async () => {
 		const store = new CloudStore({
 			deps: {
 				apiUrl: "https://cloud.test",
 				resolveToken: async () => ({ token: "tok", source: "env" }),
-				stderr,
 			},
 			resolveRepoContext: async () => null,
 		});
-		const result = await store.writeRun({
-			localId: "abc123",
-			record: runRecord,
-			files: [],
-		});
-		expect(result).toEqual({ id: "abc123" });
-		expect(stderr).toHaveBeenCalledWith(
-			"warning: could not upload log (expected a GitHub origin)",
-		);
+		await expect(
+			store.writeRun({
+				localId: "abc123",
+				record: runRecord,
+				files: [],
+			}),
+		).rejects.toMatchObject({ code: "missing_origin" });
+		await expect(
+			store.writeChecks({
+				sha,
+				checks: [
+					{ name: "lint", outcome: { status: "passed", durationMs: 0 } },
+				],
+				logs: [],
+			}),
+		).rejects.toMatchObject({ code: "missing_origin" });
+		await expect(
+			store.writeScreens({
+				baseSha,
+				headSha: sha,
+				results: [],
+				outDir: "/tmp/out",
+			}),
+		).rejects.toMatchObject({ code: "missing_origin" });
 	});
 
 	it("skips writes when noUpload is true", async () => {

@@ -1,76 +1,66 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-
-const {
-	createMock,
-	createTemporaryMock,
-	revokeMock,
-	uploadChecksMock,
-	readCommitMock,
-	readCheckLogMock,
-	readRunLogMock,
-	resolveTokenMock,
-} = vi.hoisted(() => ({
-	createMock: vi.fn(),
-	createTemporaryMock: vi.fn(),
-	revokeMock: vi.fn(),
-	uploadChecksMock: vi.fn(),
-	readCommitMock: vi.fn(),
-	readCheckLogMock: vi.fn(),
-	readRunLogMock: vi.fn(),
-	resolveTokenMock: vi.fn(),
-}));
-
-vi.mock("../cloud/client.js", () => ({
-	createCloudClient: () => ({
-		shares: {
-			create: createMock,
-			createTemporary: createTemporaryMock,
-			revoke: revokeMock,
-			list: vi.fn(),
-		},
-	}),
-}));
-
-vi.mock("../cloud/upload.js", () => ({
-	uploadChecks: uploadChecksMock,
-}));
-
-vi.mock("../cloud/upload-run.js", () => ({
-	SHA256_SKIP_WARNING: "warning",
-	uploadRun: vi.fn(),
-}));
-
-vi.mock("../cloud/upload-screens.js", () => ({
-	uploadScreens: vi.fn(),
-}));
-
-vi.mock("../lib/auth-store.js", () => ({
-	resolveApiUrl: () => "https://lapdog.example",
-	resolveToken: resolveTokenMock,
-}));
-
-vi.mock("../lib/clis/git.js", () => ({
-	currentBranch: vi.fn().mockResolvedValue("feat/test"),
-	resolveCommit: vi.fn().mockResolvedValue("3f9c2ab".padEnd(40, "0")),
-}));
-
-vi.mock("../lib/git.js", () => ({
-	repoSlug: vi.fn().mockResolvedValue("acme/web"),
-}));
-
-vi.mock("../lib/local-store.js", () => ({
-	createLocalStore: vi.fn().mockResolvedValue({
-		readCommit: readCommitMock,
-		checkLog: async () => ({ log: await readCheckLogMock() }),
-		runLog: async () => ({ log: await readRunLogMock() }),
-		readCheckLog: readCheckLogMock,
-		readRunLog: readRunLogMock,
-	}),
-}));
-
+import { CloudStoreError } from "../core/store.js";
+import type { CLIStore } from "../lib/cli-store.js";
+import type { CommandPorts } from "../lib/ports.js";
 import { formatShareLines, publish } from "./command.js";
 
 const COMMIT = "3f9c2ab".padEnd(40, "0");
+
+function createPortsFixture() {
+	const createMock = vi.fn();
+	const createTemporaryMock = vi.fn();
+	const revokeMock = vi.fn().mockResolvedValue({
+		revokedAt: "2027-01-01T00:00:00.000Z",
+	});
+	const resolveTokenMock = vi.fn().mockResolvedValue({
+		token: "lpd_user",
+		source: "store" as const,
+	});
+	const syncMock = vi.fn<CLIStore["sync"]>();
+	const printMock = vi.fn();
+	const logMock = vi.fn();
+
+	const ports = {
+		cwd: "/repo",
+		print: printMock,
+		log: logMock,
+		git: {
+			resolveCommit: vi.fn().mockResolvedValue(COMMIT),
+		},
+		readGitHubRepo: vi.fn().mockResolvedValue({ owner: "acme", name: "web" }),
+		repoContext: vi.fn().mockResolvedValue({
+			root: "/repo",
+			branch: "feat/test",
+			head: COMMIT,
+		}),
+		auth: {
+			resolveApiUrl: () => "https://lapdog.example",
+			resolveToken: resolveTokenMock,
+		},
+		createCloudClient: vi.fn(() => ({
+			shares: {
+				create: createMock,
+				createTemporary: createTemporaryMock,
+				revoke: revokeMock,
+				list: vi.fn(),
+			},
+		})),
+		createCLIStore: vi.fn().mockResolvedValue({
+			sync: syncMock,
+		}),
+	} as unknown as CommandPorts;
+
+	return {
+		ports,
+		createMock,
+		createTemporaryMock,
+		revokeMock,
+		resolveTokenMock,
+		syncMock,
+		printMock,
+		logMock,
+	};
+}
 
 describe("formatShareLines", () => {
 	const now = Date.parse("2027-01-02T10:00:00.000Z");
@@ -128,35 +118,25 @@ describe("formatShareLines", () => {
 });
 
 describe("publish", () => {
+	let fx: ReturnType<typeof createPortsFixture>;
+	const localCommit = {
+		checks: [
+			{
+				name: "lint",
+				outcome: { status: "passed" as const, durationMs: 1000 },
+			},
+		],
+		notRun: [],
+		runs: [],
+		screens: undefined,
+	};
+
 	beforeEach(() => {
-		vi.clearAllMocks();
-		resolveTokenMock.mockResolvedValue({
-			token: "lpd_user",
-			source: "config",
-		});
-		readCommitMock.mockResolvedValue({
-			checks: [
-				{
-					name: "lint",
-					post: {
-						context: "lapdog/lint",
-						state: "success",
-						description: "passed",
-					},
-				},
-			],
-			notRun: [],
-			runs: [],
-			screens: undefined,
-		});
-		readCheckLogMock.mockResolvedValue("ok");
-		readRunLogMock.mockResolvedValue(undefined);
-		uploadChecksMock.mockResolvedValue({ id: "run_1" });
-		revokeMock.mockResolvedValue({ revokedAt: "2027-01-01T00:00:00.000Z" });
+		fx = createPortsFixture();
 	});
 
 	test("passes force: true when --force is set and prints reused in --json", async () => {
-		createMock.mockResolvedValue({
+		fx.createMock.mockResolvedValue({
 			id: "00000000-0000-0000-0000-000000000001",
 			url: "https://lapdog.example/r/Pf7",
 			expiresAt: null,
@@ -164,58 +144,60 @@ describe("publish", () => {
 			reused: false,
 			present: { checks: [], runs: [], screens: null },
 		});
-		const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-		const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
-		try {
-			await publish({ commit: "HEAD", force: true, json: true });
-			expect(createMock).toHaveBeenCalledWith({
-				repo: "acme/web",
-				commit: COMMIT,
-				force: true,
-			});
-			expect(JSON.parse(log.mock.calls[0][0] as string)).toMatchObject({
-				url: "https://lapdog.example/r/Pf7",
-				reused: false,
-			});
-		} finally {
-			log.mockRestore();
-			err.mockRestore();
-		}
+		fx.syncMock.mockImplementation(async (_commit, options) => {
+			await options.prepare(localCommit);
+			return {
+				local: localCommit,
+				checks: localCommit.checks,
+				runs: [],
+				uploadedRunId: "run_1",
+			};
+		});
+
+		await publish({ commit: "HEAD", force: true, json: true }, fx.ports);
+		expect(fx.createMock).toHaveBeenCalledWith({
+			repo: "acme/web",
+			commit: COMMIT,
+			force: true,
+		});
+		expect(JSON.parse(fx.printMock.mock.calls[0][0] as string)).toMatchObject({
+			url: "https://lapdog.example/r/Pf7",
+			reused: false,
+		});
 	});
 
 	test("does not revoke a reused Share when an upload fails, but revokes a new one", async () => {
-		uploadChecksMock.mockRejectedValue(new Error("upload failed"));
-		const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
-		try {
-			createMock.mockResolvedValue({
-				id: "00000000-0000-0000-0000-000000000001",
-				url: "https://lapdog.example/r/Pf7",
-				expiresAt: null,
-				access: "link",
-				reused: true,
-				present: { checks: [], runs: [], screens: null },
-			});
-			await expect(publish({ commit: "HEAD" })).rejects.toThrow(
-				"upload failed",
-			);
-			expect(revokeMock).not.toHaveBeenCalled();
+		fx.syncMock.mockImplementation(async (_commit, options) => {
+			await options.prepare(localCommit);
+			throw new CloudStoreError("upload_failed", "upload failed");
+		});
 
-			createMock.mockResolvedValue({
-				id: "00000000-0000-0000-0000-000000000002",
-				url: "https://lapdog.example/r/New",
-				expiresAt: null,
-				access: "link",
-				reused: false,
-				present: { checks: [], runs: [], screens: null },
-			});
-			await expect(publish({ commit: "HEAD" })).rejects.toThrow(
-				"upload failed",
-			);
-			expect(revokeMock).toHaveBeenCalledWith({
-				id: "00000000-0000-0000-0000-000000000002",
-			});
-		} finally {
-			err.mockRestore();
-		}
+		fx.createMock.mockResolvedValue({
+			id: "00000000-0000-0000-0000-000000000001",
+			url: "https://lapdog.example/r/Pf7",
+			expiresAt: null,
+			access: "link",
+			reused: true,
+			present: { checks: [], runs: [], screens: null },
+		});
+		await expect(publish({ commit: "HEAD" }, fx.ports)).rejects.toThrow(
+			"upload failed",
+		);
+		expect(fx.revokeMock).not.toHaveBeenCalled();
+
+		fx.createMock.mockResolvedValue({
+			id: "00000000-0000-0000-0000-000000000002",
+			url: "https://lapdog.example/r/New",
+			expiresAt: null,
+			access: "link",
+			reused: false,
+			present: { checks: [], runs: [], screens: null },
+		});
+		await expect(publish({ commit: "HEAD" }, fx.ports)).rejects.toThrow(
+			"upload failed",
+		);
+		expect(fx.revokeMock).toHaveBeenCalledWith({
+			id: "00000000-0000-0000-0000-000000000002",
+		});
 	});
 });

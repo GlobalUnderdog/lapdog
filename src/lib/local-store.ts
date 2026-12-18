@@ -14,7 +14,9 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 
 import type {
+	LogTarget,
 	Store,
+	StoredLog,
 	StoredRun,
 	StoredScreens,
 	WriteChecksInput,
@@ -79,7 +81,7 @@ export class LocalStore implements Store {
 		return relative(process.cwd(), join(this.attachments, pathname));
 	}
 
-	private async readLog(path: string | undefined) {
+	private async readLogFile(path: string | undefined) {
 		if (!path) return undefined;
 		try {
 			return await readFile(path, "utf8");
@@ -151,14 +153,6 @@ export class LocalStore implements Store {
 		return row?.path ? this.logPath(row.path) : undefined;
 	}
 
-	async runLog(commit: string, id: string) {
-		const path = await this.runLogPath(commit, id);
-		return { path, log: await this.readLog(path) };
-	}
-	async readRunLog(commit: string, id: string) {
-		return (await this.runLog(commit, id)).log;
-	}
-
 	async writeRun({ record, files, branch }: WriteRunInput) {
 		const db = await this.db;
 		const id = randomBytes(5).toString("hex");
@@ -227,7 +221,7 @@ export class LocalStore implements Store {
 		};
 	}
 
-	async checkLogPath(commit: string, name: string) {
+	private async checkLogPath(commit: string, name: string) {
 		const [row] = await (await this.db)
 			.select({ path: artifact.pathname })
 			.from(checkRun)
@@ -239,12 +233,13 @@ export class LocalStore implements Store {
 		return row?.path ? this.logPath(row.path) : undefined;
 	}
 
-	async checkLog(commit: string, name: string) {
-		const path = await this.checkLogPath(commit, name);
-		return { path, log: await this.readLog(path) };
-	}
-	async readCheckLog(commit: string, name: string) {
-		return (await this.checkLog(commit, name)).log;
+	async readLog(target: LogTarget): Promise<StoredLog | undefined> {
+		const path =
+			target.kind === "check"
+				? await this.checkLogPath(target.commit, target.name)
+				: await this.runLogPath(target.commit, target.id);
+		const content = await this.readLogFile(path);
+		return content === undefined ? undefined : { content, localPath: path };
 	}
 
 	async writeChecks(input: WriteChecksInput) {

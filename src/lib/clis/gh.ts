@@ -141,18 +141,6 @@ async function listMarkerCommentIds(
 	return ids.split("\n").filter(Boolean);
 }
 
-/** Deletes all PR comments carrying `marker`. */
-export async function deleteMarkerComments(
-	repo: GitHubRepo,
-	pr: number,
-	marker: string,
-): Promise<void> {
-	const base = `repos/${repo.owner}/${repo.name}`;
-	for (const id of await listMarkerCommentIds(repo, pr, marker)) {
-		await gh(["api", "-X", "DELETE", `${base}/issues/comments/${id}`]);
-	}
-}
-
 /** Edits the PR comment that carries the marker, or creates it. */
 export async function upsertComment(
 	repo: GitHubRepo,
