@@ -1,24 +1,6 @@
-// The files `lapdog init` reads and writes in the user's repository.
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+// The files `lapdog init` writes in the user's repository.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-
-export async function readText(path: string): Promise<string | undefined> {
-	try {
-		return await readFile(path, "utf8");
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		throw error;
-	}
-}
-
-export async function listFiles(folder: string): Promise<string[]> {
-	try {
-		return await readdir(folder);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-		throw error;
-	}
-}
 
 export async function writeText(path: string, text: string): Promise<void> {
 	await mkdir(dirname(path), { recursive: true });

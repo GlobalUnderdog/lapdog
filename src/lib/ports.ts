@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir, tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
+import { determineAgent } from "@vercel/detect-agent";
 import type { RunPorts } from "../core/ports.js";
 import * as authClient from "./auth-client.js";
 import * as authStore from "./auth-store.js";
@@ -15,6 +16,7 @@ import { changedFiles, push } from "./git.js";
 import { postStatus, publishStatus } from "./github.js";
 import type { Interrupt } from "./invoke.js";
 import { createLocalStore } from "./local-store.js";
+import { onPath } from "./on-path.js";
 import { postPrComment } from "./pr-comment.js";
 import * as projectFiles from "./project-files.js";
 import {
@@ -38,6 +40,9 @@ export function realPorts(
 		now: () => new Date(),
 		log: console.error,
 		print: console.log,
+		isTTY: process.stdout.isTTY === true,
+		isAgent: async () => (await determineAgent()).isAgent,
+		onPath,
 		timestampedLog: (started: number) => (message: string) =>
 			console.error(
 				`[${((performance.now() - started) / 1000).toFixed(1)}s] ${message}`,

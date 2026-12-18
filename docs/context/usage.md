@@ -25,25 +25,19 @@ The Runner needs `git` and `gh` on PATH. Checks run in the Author's normal shell
 ## `lapdog init`
 
 ```console
-$ lapdog init --install-skill
-created lapdog.yml
-4 Checks: lint, typecheck, test, build
+$ lapdog init
 installed .claude/skills/lapdog/SKILL.md
 installed .agents/skills/lapdog/SKILL.md
 
-Next:
-1. Review lapdog.yml: one Check for each command your pull request workflows run.
-2. Commit it on a feature branch.
-3. Run `pnpm exec lapdog checks` and fix what fails until it exits 0.
+Next, have a coding agent write lapdog.yml. Copy one of these:
+
+  claude "Set up lapdog in this repository by reading .agents/skills/lapdog/SKILL.md and following its Set up a repo steps."
 ```
 
-- It writes `lapdog.yml` at the repository root and never overwrites one.
-- A `package.json` script becomes a Check if it is named `lint`, `format:check`, `typecheck`, `type-check`, `check`, `test`, `test:unit`, `test:integration`, `build`, `test:e2e`, `e2e`, or `verify`. A Check name uses `-` for `:`.
-- The package manager comes from `packageManager`, else the lockfile, else npm.
-- A script that runs another Check depends on it. A script that only runs other Checks is left out.
-- Workflow `run:` commands that no Check covers are printed, listed as comments in `lapdog.yml`, and the first next step asks for a Check for each.
-- With no matching script, it writes no file and prints the workflow commands.
-- `--install-skill` writes the skill for Claude Code and Codex, replacing an older copy.
+- It installs the skill for Claude Code and Codex, replacing an older copy.
+- It never writes `lapdog.yml`. The skill tells an agent how to choose the Checks.
+- In a terminal, it prints a command for each agent CLI on `PATH`: `claude`, `codex`, `cursor-agent`, `gemini`, `copilot`, `opencode`, `pi`, `droid`, `qwen`, and `goose`. With none, it prints the prompt to paste.
+- Run by an agent, or with output that is not a terminal, it prints the prompt as the next step instead.
 
 ## Local Store
 

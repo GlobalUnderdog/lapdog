@@ -4,24 +4,19 @@ import { invoke } from "../lib/invoke.js";
 export function configureInit(command: Command): void {
 	command
 		.description("Set up lapdog in this repository")
-		.option(
-			"--install-skill",
-			"also install the lapdog skill for Claude Code and Codex",
-		)
 		.addHelpText(
 			"after",
 			`
-Writes lapdog.yml from the scripts in package.json and never overwrites one.
-Prints what is left to do.
+Installs the lapdog skill for Claude Code and Codex. A coding agent then writes
+lapdog.yml: in a terminal, init prints a command for each agent CLI it finds.
 
-Examples:
-  lapdog init
-  lapdog init --install-skill`,
+Example:
+  lapdog init`,
 		)
-		.action((options: { installSkill?: boolean }) =>
+		.action(() =>
 			invoke(async (ports) => {
 				const { init } = await import("./init.js");
-				await init({ installSkill: options.installSkill === true }, ports);
+				await init(ports);
 			}),
 		);
 }

@@ -37,7 +37,7 @@ bun add -D github:GlobalUnderdog/lapdog#v2.0.0
 bunx skills add GlobalUnderdog/lapdog --skill lapdog
 ```
 
-From the release after 2.0.0, `lapdog init --install-skill` installs the skill for you, writes `lapdog.yml` from your `package.json` scripts, and prints what is left to do.
+From the release after 2.0.0, `lapdog init` installs the skill for you, then prints a command that has your coding agent write `lapdog.yml`.
 
 ```sh
 $ pnpm exec lapdog --version   # or: npx lapdog --version, bunx lapdog --version

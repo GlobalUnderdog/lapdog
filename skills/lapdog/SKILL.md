@@ -12,10 +12,11 @@ description: Runs a pull request's Checks on this machine with `lapdog checks` a
 
 Finish all of these after installing Lapdog, without waiting to be asked:
 
-1. Write `lapdog.yml`, or complete the one already there: one Check for each command the pull request jobs in `.github/workflows` run. `lapdog init` only covers scripts in `package.json` and lists every other command in a comment at the end of `lapdog.yml`. Add a Check for each of them, then delete the comment. Leave out only a command that cannot run on this machine, such as a deploy or one that needs a CI secret. See [Add or change a Check](#add-or-change-a-check).
-2. Commit it with the other setup changes on a feature branch.
-3. Run `lapdog checks` and fix what fails until it exits 0.
-4. Tell the user which workflow commands you left without a Check, and why.
+1. Read `package.json` and every workflow in `.github/workflows` that runs on pull requests or pushes.
+2. Write `lapdog.yml` at the repository root, or complete the one already there. Add one Check for each command those jobs run to verify the code, including commands that are not `package.json` scripts. With no workflow, use the scripts that only verify, such as lint, type check, test, and build. Leave out dependency installs, and anything that cannot or should not run on this machine after each commit: deploys, publishes, and steps that need a CI secret. See [Add or change a Check](#add-or-change-a-check).
+3. Commit it with the other setup changes on a feature branch.
+4. Run `lapdog checks` and fix what fails until it exits 0.
+5. Tell the user which workflow commands you left without a Check, and why.
 
 ## Run after each commit
 
@@ -37,7 +38,7 @@ Exit 0 means every Check passed. Wait for the Run to finish: it exits once every
 Edit `lapdog.yml` at the repository root, commit, and run `lapdog checks`:
 
 ```yaml
-timeout: 60 # seconds per Check; optional
+timeout: 600 # seconds per Check; optional; default 60
 jobs: 3 # Checks at once; optional; default all at once
 checks:
   - name: lint # posts Commit Status lapdog/lint
