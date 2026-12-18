@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
-import { CHECK_NAME_PATTERN } from "../core/records.js";
 
 // Config errors print one line per issue — `<path>: <fix-it message>` — in
 // the repo's plain error style; z.prettifyError's ✖/→ decorations clash
@@ -24,9 +23,11 @@ export function formatConfigError(error: z.ZodError): string {
 	return ["error: lapdog.yml is invalid", ...lines].join("\n");
 }
 
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 const NameSchema = z
 	.string({ error: "name must be a string, e.g. name: unit" })
-	.refine((name) => CHECK_NAME_PATTERN.test(name) && !name.includes(".."), {
+	.refine((name) => NAME_PATTERN.test(name) && !name.includes(".."), {
 		error: (issue) =>
 			`"${String(issue.input)}" is not a valid Check name; use letters, numbers, ., _, or -, and never ".."`,
 	});

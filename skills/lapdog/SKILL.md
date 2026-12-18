@@ -12,10 +12,10 @@ description: Runs a pull request's Checks on this machine with `lapdog checks` a
 
 Finish all of these after installing Lapdog, without waiting to be asked:
 
-1. Write `lapdog.yml`, or complete the one already there: one Check for each command the pull request jobs in `.github/workflows` run, using the scripts in `package.json`. See [Add or change a Check](#add-or-change-a-check).
+1. Write `lapdog.yml`, or complete the one already there: one Check for each command the pull request jobs in `.github/workflows` run. `lapdog init` only covers scripts in `package.json` and lists every other command in a comment at the end of `lapdog.yml`. Add a Check for each of them, then delete the comment. Leave out only a command that cannot run on this machine, such as a deploy or one that needs a CI secret. See [Add or change a Check](#add-or-change-a-check).
 2. Commit it with the other setup changes on a feature branch.
 3. Run `lapdog checks` and fix what fails until it exits 0.
-4. Tell the user which workflow commands have no Check.
+4. Tell the user which workflow commands you left without a Check, and why.
 
 ## Run after each commit
 

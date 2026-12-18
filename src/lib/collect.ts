@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
+import { MAX_LOG_BYTES } from "../cloud/contract.js";
+
 import { type Attachment, MAX_RECORD_BYTES } from "../core/attachment.js";
-import { MAX_LOG_BYTES } from "../core/records.js";
 
 const types: Record<string, string> = {
 	".log": "text/plain",

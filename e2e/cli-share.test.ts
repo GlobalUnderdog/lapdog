@@ -96,14 +96,8 @@ describe("lapdog CLI contract: share and cloud uploads", () => {
 							id: "run_e2e_1",
 							url: `${baseUrl}/checks/run_e2e_1`,
 							uploads: [
-								{
-									attachmentKey: "lint",
-									uploadUrl: `${baseUrl}/blob/lint.log`,
-								},
-								{
-									attachmentKey: "unit",
-									uploadUrl: `${baseUrl}/blob/unit.log`,
-								},
+								{ check: "lint", uploadUrl: `${baseUrl}/blob/lint.log` },
+								{ check: "unit", uploadUrl: `${baseUrl}/blob/unit.log` },
 							],
 						}),
 					);

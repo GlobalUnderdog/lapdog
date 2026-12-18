@@ -48,7 +48,7 @@ export type Options = {
 	base?: string;
 	pr?: string;
 	dryRun?: boolean;
-	noUpload?: boolean;
+	upload?: boolean;
 	cache: boolean;
 	out?: string;
 };
@@ -89,8 +89,8 @@ export async function runScreens(options: Options, ports: CommandPorts) {
 	const commonDir = resolve(repo, await git.commonDir(repo));
 	const cache = join(
 		ports.platform.homedir(),
-		".cache/lapdog",
-		"screens",
+		".cache",
+		"visual-diff",
 		hash(commonDir),
 		hash(JSON.stringify(storybook)),
 	);
@@ -111,8 +111,9 @@ export async function runScreens(options: Options, ports: CommandPorts) {
 
 	signal.throwIfAborted();
 	const store = await ports.createCLIStore({ cwd: repo, context });
-	if (github && pr) await publishReport(github, { results, outDir }, ports.gh);
-	const written = await store.writeScreens({
+	if (github && pr)
+		await publishReport(github, pr, { results, outDir }, ports.gh);
+	await store.writeScreens({
 		repo: github ? repoSlug(github) : undefined,
 		branch: branch || undefined,
 		baseSha: base,
@@ -121,13 +122,8 @@ export async function runScreens(options: Options, ports: CommandPorts) {
 		storybookConfig: storybook.config,
 		results,
 		outDir,
-		noUpload: !(github && pr) || Boolean(options.noUpload),
+		noUpload: !(github && pr) || options.upload === false,
 	});
-	if (written.uploadError) {
-		ports.log(
-			`warning: results not uploaded (${written.uploadError}); a signed-in rerun will not reuse them`,
-		);
-	}
 	if (!(github && pr)) {
 		await mkdir(outDir, { recursive: true });
 		const report = join(outDir, "comment.md");

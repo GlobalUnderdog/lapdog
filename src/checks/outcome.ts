@@ -3,13 +3,13 @@ import {
 	checkCompleted,
 	checkFailed,
 } from "../core/outcomes.js";
-import type { CheckRecord } from "../core/records.js";
 import {
 	checkStatus,
 	interruptedStatus,
 	type StatusPost,
 	statusContext,
 } from "../core/status.js";
+import type { CheckRecord } from "../core/store.js";
 import type { Check } from "../lib/check-config.js";
 import { isPosted, type PostedResult, type Result } from "./checks.js";
 import type { Plan } from "./plan.js";

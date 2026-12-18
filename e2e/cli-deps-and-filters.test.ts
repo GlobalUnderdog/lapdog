@@ -232,15 +232,10 @@ describe("lapdog CLI contract: dependencies, run_if_changed, and copy", () => {
 		expect(existsSync(cwd)).toBe(false);
 		const keptCwd = (await readFile(join(out, "kept-cwd"), "utf8")).trim();
 		expect(existsSync(join(keptCwd, "committed.txt"))).toBe(true);
-		const log = (
-			await (
-				await createLocalStore(repo.dir)
-			).readLog({
-				kind: "check",
-				commit: sha,
-				name: "kept",
-			})
-		)?.content;
+		const log = await (await createLocalStore(repo.dir)).readCheckLog(
+			sha,
+			"kept",
+		);
 		expect(log).toBe(`kept-output\nlapdog: copy of app kept in ${keptCwd}\n`);
 		expect(result.stdout).toContain(`lapdog: copy of app kept in ${keptCwd}`);
 	});
@@ -393,15 +388,7 @@ describe("lapdog CLI contract: dependencies, run_if_changed, and copy", () => {
 		const result = runChecks({ ...root, dir: linked });
 		expect(result.status).toBe(0);
 		expect(
-			(
-				await (
-					await createLocalStore(root.dir)
-				).readLog({
-					kind: "check",
-					commit: root.sha,
-					name: "unit",
-				})
-			)?.content,
+			await (await createLocalStore(root.dir)).readCheckLog(root.sha, "unit"),
 		).toContain("linked");
 	});
 });

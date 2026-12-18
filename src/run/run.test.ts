@@ -34,12 +34,13 @@ test("rejects unsupported record versions before replay", async () => {
 			record: { ...record, version: 2 } as unknown as RunRecord,
 		}),
 		listRuns: vi.fn().mockResolvedValue([]),
+		readRunLog: vi.fn().mockResolvedValue(undefined),
 		writeRun: vi.fn(),
 		listChecks: vi.fn().mockResolvedValue({ checks: [], notRun: [] }),
+		readCheckLog: vi.fn().mockResolvedValue(undefined),
 		writeChecks: vi.fn(),
 		readScreens: vi.fn().mockResolvedValue(undefined),
 		writeScreens: vi.fn(),
-		readLog: vi.fn().mockResolvedValue(undefined),
 		readCommit: vi.fn(),
 	};
 	await expect(
@@ -61,14 +62,15 @@ function fixture(previous?: RunRecord) {
 		store: {
 			writeRun: vi.fn().mockResolvedValue({ id: "new" }),
 			listRuns: vi.fn().mockResolvedValue([]),
+			readRunLog: vi.fn().mockResolvedValue(undefined),
 			latestRun: vi
 				.fn()
 				.mockResolvedValue(previous && { id: "abc", record: previous }),
 			listChecks: vi.fn().mockResolvedValue({ checks: [], notRun: [] }),
+			readCheckLog: vi.fn().mockResolvedValue(undefined),
 			writeChecks: vi.fn().mockResolvedValue({}),
 			readScreens: vi.fn().mockResolvedValue(undefined),
 			writeScreens: vi.fn().mockResolvedValue({}),
-			readLog: vi.fn().mockResolvedValue(undefined),
 			readCommit: vi
 				.fn()
 				.mockResolvedValue({ checks: [], notRun: [], runs: [] }),

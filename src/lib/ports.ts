@@ -1,7 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { arch, homedir, tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createCloudClient } from "../cloud/client.js";
 import type { RunPorts } from "../core/ports.js";
 import * as authClient from "./auth-client.js";
 import * as authStore from "./auth-store.js";
@@ -62,7 +61,6 @@ export function realPorts(
 		requirePushed,
 		loadChecks,
 		createCLIStore,
-		createCloudClient,
 		createLocalStore,
 		changedFiles,
 		push,

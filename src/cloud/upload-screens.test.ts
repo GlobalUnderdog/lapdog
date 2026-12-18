@@ -4,8 +4,8 @@ import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MAX_IMAGE_BYTES, variants } from "../core/records.js";
-import { uploadScreens } from "./upload.js";
+import { MAX_IMAGE_BYTES, variants } from "./contract.js";
+import { uploadScreens } from "./upload-screens.js";
 
 const url = "https://cloud.test/screens/abc";
 const record = {
@@ -18,19 +18,20 @@ const results = ["one", "two"].map((id) => ({
 	id,
 	title: "Button",
 	name: id,
-	status: "changed" as const,
-	images: variants.map((variant) => ({
-		file: variant,
-		variant,
+	status: "Changed" as const,
+	images: ["Before", "After", "Diff"].map((label) => ({
+		file: label,
+		label,
 		githubUrl:
-			variant === "after"
+			label === "After"
 				? "https://github.com/user-attachments/assets/abc"
 				: undefined,
 	})),
 }));
 const uploads = results.flatMap(({ id: storyId }) =>
 	variants.map((variant) => ({
-		attachmentKey: `${storyId}/${variant}`,
+		storyId,
+		variant,
 		uploadUrl: `https://blob.test/${storyId}/${variant}`,
 	})),
 );
@@ -51,19 +52,14 @@ afterEach(async () => {
 	await rm(outDir, { recursive: true, force: true });
 });
 
-test("logged out throws not_authenticated and --no-upload skips all requests", async () => {
+test("logged out and --no-upload skip all requests", async () => {
 	const fetchImpl = vi.fn();
 	const resolveToken = vi.fn(async () => null);
-	await expect(
-		uploadScreens(
-			{ ...record, outDir, results, noUpload: false },
+	for (const noUpload of [true, false])
+		await uploadScreens(
+			{ ...record, outDir, results, noUpload },
 			{ ...deps, resolveToken, fetchImpl },
-		),
-	).rejects.toMatchObject({ code: "not_authenticated" });
-	await uploadScreens(
-		{ ...record, outDir, results, noUpload: true },
-		{ ...deps, resolveToken, fetchImpl },
-	);
+		);
 	expect(resolveToken).toHaveBeenCalledTimes(1);
 	expect(fetchImpl).not.toHaveBeenCalled();
 	expect(deps.stderr).not.toHaveBeenCalled();
@@ -91,16 +87,11 @@ test("uploads four PNGs at a time, accepts existing blobs and finalizes after fa
 			payload = await req.json();
 			return Response.json({ id: "abc", url, uploads });
 		}
-		return Response.json({ missing: ["two/after"] });
+		return Response.json({ missing: [{ storyId: "two", variant: "after" }] });
 	};
-	await expect(
-		uploadScreens({ ...record, results, outDir }, { ...deps, fetchImpl }),
-	).rejects.toMatchObject({
-		code: "partial_upload",
-		recordId: "abc",
-		recordUrl: url,
-		missing: ["two/after"],
-	});
+	expect(
+		await uploadScreens({ ...record, results, outDir }, { ...deps, fetchImpl }),
+	).toEqual({ id: "abc", url });
 	expect(payload).toEqual({
 		...record,
 		stories: results.map(({ id, title, name }) => ({
@@ -123,11 +114,14 @@ test("uploads four PNGs at a time, accepts existing blobs and finalizes after fa
 		expect(req.headers.get("content-type")).toBe("image/png");
 		expect((await req.text()).toLowerCase()).toBe(req.url.split("/").pop());
 	}
+	expect(deps.stderr).toHaveBeenCalledExactlyOnceWith(
+		expect.stringContaining("two/after"),
+	);
 	expect(deps.stdout).toHaveBeenCalledWith(`uploaded 5 screenshots: ${url}`);
 });
 
-test("skips oversized files and throws upload_failed when finalize fails", async () => {
-	await truncate(join(outDir, "diff"), MAX_IMAGE_BYTES + 1);
+test("skips oversized files and returns the link even when finalize fails", async () => {
+	await truncate(join(outDir, "Diff"), MAX_IMAGE_BYTES + 1);
 	let payload: unknown;
 	const fetchImpl: typeof fetch = async (input) => {
 		if (input instanceof Request && input.url.endsWith("/screens")) {
@@ -135,16 +129,17 @@ test("skips oversized files and throws upload_failed when finalize fails", async
 			return Response.json({
 				id: "abc",
 				url,
-				uploads: uploads.filter((u) => !u.attachmentKey.endsWith("/diff")),
+				uploads: uploads.filter((u) => u.variant !== "diff"),
 			});
 		}
 		return new Response(null, { status: input instanceof Request ? 500 : 200 });
 	};
-	await expect(
-		uploadScreens({ ...record, results, outDir }, { ...deps, fetchImpl }),
-	).rejects.toMatchObject({ code: "upload_failed" });
+	expect(
+		await uploadScreens({ ...record, results, outDir }, { ...deps, fetchImpl }),
+	).toEqual({ id: "abc", url });
 	expect(JSON.stringify(payload)).not.toContain("diffBytes");
 	expect(deps.stderr).toHaveBeenCalledWith(expect.stringContaining("10 MB"));
+	expect(deps.stderr).toHaveBeenCalledWith(expect.stringContaining("finalize"));
 });
 
 test("uploads skipped reports without images", async () => {
@@ -165,15 +160,13 @@ test("uploads skipped reports without images", async () => {
 });
 
 test.each([
-	[401, "unauthenticated"],
-	[500, "upload_failed"],
-] as const)(
-	"create failure %i throws typed CloudStoreError %s",
-	async (status, code) => {
-		const fetchImpl = async () =>
-			Response.json({ message: "failed" }, { status });
-		await expect(
-			uploadScreens({ ...record, results, outDir }, { ...deps, fetchImpl }),
-		).rejects.toMatchObject({ code });
-	},
-);
+	[401, "login expired"],
+	[500, "could not upload screenshots"],
+] as const)("create failure %i is nonfatal", async (status, message) => {
+	const fetchImpl = async () =>
+		Response.json({ message: "failed" }, { status });
+	expect(
+		await uploadScreens({ ...record, results, outDir }, { ...deps, fetchImpl }),
+	).toBeUndefined();
+	expect(deps.stderr).toHaveBeenCalledWith(expect.stringContaining(message));
+});

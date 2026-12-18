@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { RunRecord } from "../core/records.js";
-import { CloudStoreError, type Store } from "../core/store.js";
+import type { RunRecord } from "../core/run-record.js";
+import type { Store } from "../core/store.js";
 import { CLIStore } from "./cli-store.js";
 
 const sha = "a".repeat(40);
-const baseSha = "b".repeat(40);
 const runRecord: RunRecord = {
 	version: 1,
 	name: "lint",
@@ -20,12 +19,13 @@ function mockStore() {
 	return {
 		latestRun: vi.fn<Store["latestRun"]>(),
 		listRuns: vi.fn<Store["listRuns"]>(),
+		readRunLog: vi.fn<Store["readRunLog"]>(),
 		writeRun: vi.fn<Store["writeRun"]>(),
 		listChecks: vi.fn<Store["listChecks"]>(),
+		readCheckLog: vi.fn<Store["readCheckLog"]>(),
 		writeChecks: vi.fn<Store["writeChecks"]>(),
 		readScreens: vi.fn<Store["readScreens"]>(),
 		writeScreens: vi.fn<Store["writeScreens"]>(),
-		readLog: vi.fn<Store["readLog"]>(),
 		readCommit: vi.fn<Store["readCommit"]>(),
 	} satisfies Store;
 }
@@ -66,7 +66,7 @@ describe("CLIStore", () => {
 		const local = mockStore();
 		const cloud = mockStore();
 		local.latestRun.mockResolvedValue({ id: "local-1", record: runRecord });
-		local.readLog.mockResolvedValue({ content: "local log" });
+		local.readCheckLog.mockResolvedValue("local log");
 
 		const store = new CLIStore({
 			local,
@@ -78,11 +78,9 @@ describe("CLIStore", () => {
 			id: "local-1",
 			record: runRecord,
 		});
-		expect(
-			await store.readLog({ kind: "check", commit: sha, name: "lint" }),
-		).toEqual({ content: "local log" });
+		expect(await store.readCheckLog(sha, "lint")).toBe("local log");
 		expect(cloud.latestRun).not.toHaveBeenCalled();
-		expect(cloud.readLog).not.toHaveBeenCalled();
+		expect(cloud.readCheckLog).not.toHaveBeenCalled();
 	});
 
 	it("always tries writing to both local and cloud regardless of login state", async () => {
@@ -140,7 +138,7 @@ describe("CLIStore", () => {
 		expect(cloud.writeChecks).toHaveBeenCalledWith(checksInput);
 
 		const screensInput = {
-			baseSha,
+			baseSha: "b".repeat(40),
 			headSha: sha,
 			results: [],
 			outDir: "/tmp/out",
@@ -153,26 +151,19 @@ describe("CLIStore", () => {
 		expect(cloud.writeScreens).toHaveBeenCalledWith(screensInput);
 	});
 
-	it("applies one error policy across all record kinds and silently skips not_authenticated / missing_app", async () => {
+	it("preserves local write result if cloud write fails", async () => {
 		const local = mockStore();
 		const cloud = mockStore();
-		const stderr = vi.fn();
 		local.writeRun.mockResolvedValue({ id: "local-run-1" });
-		local.writeChecks.mockResolvedValue({ id: "local-checks-1" });
-		local.writeScreens.mockResolvedValue({ id: "local-screens-1" });
+		cloud.writeRun.mockRejectedValue(new Error("network down"));
+		local.writeChecks.mockResolvedValue({ id: "local" });
+		cloud.writeChecks.mockRejectedValue(new Error("offline"));
 
 		const store = new CLIStore({
 			local,
 			cloud,
 			isLoggedIn: async () => true,
-			stderr,
 		});
-
-		cloud.writeRun.mockRejectedValueOnce(new Error("network down"));
-		cloud.writeChecks.mockRejectedValueOnce(new Error("offline"));
-		cloud.writeScreens.mockRejectedValueOnce(
-			new CloudStoreError("missing_origin", "expected a GitHub origin"),
-		);
 
 		expect(await store.writeRun({ record: runRecord, files: [] })).toEqual({
 			id: "local-run-1",
@@ -180,59 +171,15 @@ describe("CLIStore", () => {
 		});
 		expect(
 			await store.writeChecks({ sha, checks: [], logs: [] }),
-		).toMatchObject({ id: "local-checks-1", uploadError: "offline" });
-		expect(
-			await store.writeScreens({
-				baseSha,
-				headSha: sha,
-				results: [],
-				outDir: "/tmp/out",
-			}),
-		).toEqual({
-			id: "local-screens-1",
-			uploadError: "expected a GitHub origin",
-		});
-
-		cloud.writeRun.mockRejectedValueOnce(
-			new CloudStoreError("not_authenticated", "not authenticated"),
-		);
-		cloud.writeChecks.mockRejectedValueOnce(
-			new CloudStoreError("missing_app", "install app"),
-		);
-		cloud.writeScreens.mockRejectedValueOnce(
-			new CloudStoreError("partial_upload", "could not upload diff", {
-				recordId: "cloud-scr-1",
-				recordUrl: "https://cloud.test/screens/1",
-				missing: ["btn/diff"],
-			}),
-		);
-
-		expect(await store.writeRun({ record: runRecord, files: [] })).toEqual({
-			id: "local-run-1",
-		});
-		expect(await store.writeChecks({ sha, checks: [], logs: [] })).toEqual({
-			id: "local-checks-1",
-		});
-		expect(
-			await store.writeScreens({
-				baseSha,
-				headSha: sha,
-				results: [],
-				outDir: "/tmp/out",
-			}),
-		).toEqual({
-			id: "cloud-scr-1",
-			url: "https://cloud.test/screens/1",
-		});
-		expect(stderr).toHaveBeenCalledWith("warning: could not upload diff");
+		).toMatchObject({ id: "local", uploadError: "offline" });
 	});
 
-	it("preserves local ids and skips cloud write when noUpload is true", async () => {
+	it("skips cloud write when noUpload is true", async () => {
 		const local = mockStore();
 		const cloud = mockStore();
 		local.writeRun.mockResolvedValue({ id: "local-run-1" });
-		local.writeChecks.mockResolvedValue({ id: "local-checks-1" });
-		local.writeScreens.mockResolvedValue({ id: "local-screens-1" });
+		local.writeChecks.mockResolvedValue({});
+		local.writeScreens.mockResolvedValue({});
 
 		const store = new CLIStore({
 			local,
@@ -240,107 +187,18 @@ describe("CLIStore", () => {
 			isLoggedIn: async () => true,
 		});
 
-		expect(
-			await store.writeRun({ record: runRecord, files: [], noUpload: true }),
-		).toEqual({ id: "local-run-1" });
-		expect(
-			await store.writeChecks({ sha, checks: [], logs: [], noUpload: true }),
-		).toEqual({ id: "local-checks-1" });
-		expect(
-			await store.writeScreens({
-				baseSha,
-				headSha: sha,
-				results: [],
-				outDir: "/tmp/out",
-				noUpload: true,
-			}),
-		).toEqual({ id: "local-screens-1" });
+		await store.writeRun({ record: runRecord, files: [], noUpload: true });
+		await store.writeChecks({ sha, checks: [], logs: [], noUpload: true });
+		await store.writeScreens({
+			baseSha: "b".repeat(40),
+			headSha: sha,
+			results: [],
+			outDir: "/tmp/out",
+			noUpload: true,
+		});
 
 		expect(cloud.writeRun).not.toHaveBeenCalled();
 		expect(cloud.writeChecks).not.toHaveBeenCalled();
 		expect(cloud.writeScreens).not.toHaveBeenCalled();
-	});
-
-	it("sync uploads missing local checks, runs, and screens and throws on cloud errors", async () => {
-		const local = mockStore();
-		const cloud = mockStore();
-		const syncCloud = mockStore();
-		local.readCommit.mockResolvedValue({
-			checks: [
-				{ name: "lint", outcome: { status: "passed", durationMs: 100 } },
-				{
-					name: "unit",
-					outcome: { status: "failed", durationMs: 200, exitCode: 1 },
-				},
-			],
-			notRun: [],
-			runs: [{ id: "run-1", name: "migrate", record: runRecord, hasLog: true }],
-			screens: {
-				baseSha,
-				headSha: sha,
-				outDir: "/tmp/screens",
-				results: [],
-			},
-		});
-		local.readLog.mockResolvedValue({
-			content: "log body",
-			localPath: ".git/lapdog/a.log",
-		});
-		syncCloud.writeChecks.mockResolvedValue({ id: "cloud-check-run" });
-		syncCloud.writeRun.mockResolvedValue({ id: "cloud-cmd-run" });
-		syncCloud.writeScreens.mockResolvedValue({ id: "cloud-screen-run" });
-
-		const store = new CLIStore({
-			local,
-			cloud,
-			isLoggedIn: async () => false,
-			cloudForSync: () => syncCloud,
-		});
-
-		const res = await store.sync(sha, {
-			repo: "acme/web",
-			branch: "feat",
-			prepare: async () => ({
-				present: {
-					checks: [{ name: "lint" }],
-					runs: [],
-					screens: null,
-				},
-				token: "tok",
-			}),
-		});
-
-		expect(res.checks.map((c) => c.name)).toEqual(["unit"]);
-		expect(res.uploadedRunId).toBe("cloud-check-run");
-		expect(res.uploadedScreensId).toBe("cloud-screen-run");
-		expect(syncCloud.writeChecks).toHaveBeenCalledWith(
-			expect.objectContaining({
-				repo: "acme/web",
-				branch: "feat",
-				sha,
-				checks: [
-					{
-						name: "unit",
-						outcome: { status: "failed", durationMs: 200, exitCode: 1 },
-					},
-				],
-				logs: [{ name: "unit", log: "log body" }],
-			}),
-		);
-		expect(syncCloud.writeRun).toHaveBeenCalledTimes(1);
-		expect(syncCloud.writeScreens).toHaveBeenCalledTimes(1);
-
-		syncCloud.writeChecks.mockRejectedValueOnce(
-			new CloudStoreError("partial_upload", "missing", { missing: ["unit"] }),
-		);
-		await expect(
-			store.sync(sha, {
-				repo: "acme/web",
-				branch: "feat",
-				prepare: async () => ({
-					present: { checks: [], runs: [], screens: null },
-				}),
-			}),
-		).rejects.toMatchObject({ code: "partial_upload" });
 	});
 });

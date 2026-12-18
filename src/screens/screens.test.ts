@@ -8,7 +8,7 @@ import { touchesUi } from "./paths.js";
 import { buildReport } from "./report.js";
 
 it("pairs stories by ID and reports changed, resized, added and removed screenshots", async () => {
-	const root = await mkdtemp(join(tmpdir(), "lapdog-screens-test-"));
+	const root = await mkdtemp(join(tmpdir(), "visual-diff-test-"));
 	try {
 		const base = join(root, "base");
 		const head = join(root, "head");
@@ -50,13 +50,13 @@ it("pairs stories by ID and reports changed, resized, added and removed screensh
 				title,
 				name,
 				status,
-				images.map(({ variant }) => variant),
+				images.map(({ label }) => label),
 			]),
 		).toEqual([
-			["added", "Default", "added", ["after"]],
-			["changed", "Custom", "changed", ["before", "after", "diff"]],
-			["removed", "Default", "removed", ["before"]],
-			["resized", "Default", "changed", ["before", "after", "diff"]],
+			["added", "Default", "Added", ["After"]],
+			["changed", "Custom", "Changed", ["Before", "After", "Diff"]],
+			["removed", "Default", "Removed", ["Before"]],
+			["resized", "Default", "Changed", ["Before", "After", "Diff"]],
 		]);
 		const overlay = PNG.sync.read(
 			await readFile(join(out, "changed-diff.png")),

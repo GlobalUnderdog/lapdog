@@ -52,30 +52,18 @@ export function configureScreens(command: Command): void {
 		.option("--no-upload", "skip uploading screenshots to Lapdog Cloud")
 		.option("--no-cache", "re-capture both sides")
 		.option("--out <dir>", "where to write the report and images")
-		.action(
-			({
-				upload,
-				...options
-			}: Omit<Options, "noUpload"> & {
-				upload?: boolean;
-				lock?: string;
-				noLock?: false;
-			}) => {
-				const locking = lockOptions(command, options);
-				return invoke(
-					async (ports) => {
-						const { runScreens } = await import("./run.js");
-						return runScreens(
-							{ ...options, noUpload: upload === false },
-							ports,
-						);
-					},
-					{
-						lock:
-							options.installBrowser || options.withDeps ? undefined : locking,
-						graceful: true,
-					},
-				);
-			},
-		);
+		.action((options: Options & { lock?: string; noLock?: false }) => {
+			const locking = lockOptions(command, options);
+			return invoke(
+				async (ports) => {
+					const { runScreens } = await import("./run.js");
+					return runScreens(options, ports);
+				},
+				{
+					lock:
+						options.installBrowser || options.withDeps ? undefined : locking,
+					graceful: true,
+				},
+			);
+		});
 }

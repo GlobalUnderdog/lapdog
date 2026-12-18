@@ -51,7 +51,12 @@ function reuseNote(
 
 export async function printFailurePreviews(
 	results: Result[],
-	store: Store,
+	store: Store & {
+		checkLogPath?: (
+			commit: string,
+			name: string,
+		) => Promise<string | undefined>;
+	},
 	sha: string,
 	print: (line: string) => void,
 	localPaths?: ReadonlyMap<string, string>,
@@ -61,12 +66,9 @@ export async function printFailurePreviews(
 		const status = reused ? result.stored.outcome.status : result.status;
 		if (status !== "failed" && status !== "error" && status !== "timed-out")
 			continue;
-		const stored = reused
-			? await store
-					.readLog({ kind: "check", commit: sha, name: result.check.name })
-					.catch(() => undefined)
-			: undefined;
-		const log = reused ? stored?.content : result.log;
+		const log = reused
+			? await store.readCheckLog(sha, result.check.name).catch(() => undefined)
+			: result.log;
 		if (log === undefined) {
 			continue;
 		}
@@ -78,7 +80,7 @@ export async function printFailurePreviews(
 			print(`\n${result.check.name} output:\n${log}`);
 		}
 		const path = reused
-			? stored?.localPath
+			? await store.checkLogPath?.(sha, result.check.name)
 			: localPaths?.get(result.check.name);
 		if (path) print(`full log: ${path}`);
 	}

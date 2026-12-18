@@ -1,37 +1,21 @@
 import { ORPCError } from "@orpc/client";
 import type { Command } from "commander";
+import { type CloudClient, createCloudClient } from "../cloud/client.js";
+import { CloudStore } from "../cloud/cloud-store.js";
+import { RepoSchema, ShaSchema } from "../cloud/contract.js";
+import { SHA256_SKIP_WARNING } from "../cloud/upload-run.js";
 import { UsageError } from "../core/command.js";
-import {
-	type CheckRecord,
-	countScreenStatuses,
-	RepoSchema,
-	type ScreenCounts,
-	type ScreenStatus,
-	ShaSchema,
-} from "../core/records.js";
-import { CloudStoreError } from "../core/store.js";
-import type { SyncResult } from "../lib/cli-store.js";
+import { renderShareMarkdown, type ShareBadgeRecord } from "../core/comment.js";
+import type { CheckRecord } from "../core/store.js";
+import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
+import { currentBranch, resolveCommit } from "../lib/clis/git.js";
+import { repoSlug } from "../lib/git.js";
 import { invoke } from "../lib/invoke.js";
+import { createLocalStore } from "../lib/local-store.js";
 import type { CommandPorts } from "../lib/ports.js";
-import { repoSlug } from "../lib/repo-context.js";
-import { renderShareMarkdown, type ShareBadgeRecord } from "./markdown.js";
-import { formatUploadSummary } from "./select-runs.js";
+import { formatUploadSummary, selectRunsToUpload } from "./select-runs.js";
 
-type CloudClient = ReturnType<CommandPorts["createCloudClient"]>;
 type Link = Awaited<ReturnType<CloudClient["shares"]["list"]>>[number];
-type CreatedShare =
-	| Awaited<ReturnType<CloudClient["shares"]["create"]>>
-	| Awaited<ReturnType<CloudClient["shares"]["createTemporary"]>>;
-type SharePresent = {
-	checks: ReadonlyArray<{
-		name: string;
-		runId: string;
-		outcome: CheckRecord["outcome"];
-	}>;
-	runs: ReadonlyArray<{ name: string; localId: string }>;
-	screens: ({ id: string } & ScreenCounts) | null;
-};
-
 const audience = (link: Pick<Link, "repo" | "access">) =>
 	link.access === "link"
 		? "anyone with the link"
@@ -89,10 +73,17 @@ function buildBadgeRecords({
 	screens,
 	uploadedScreensId,
 }: {
-	present: SharePresent;
+	present: {
+		checks: ReadonlyArray<{
+			name: string;
+			runId: string;
+			outcome: CheckRecord["outcome"];
+		}>;
+		screens: { id: string; changedCount: number } | null;
+	};
 	checks: readonly CheckRecord[];
 	uploadedRunId?: string;
-	screens?: { results: ReadonlyArray<{ status: ScreenStatus }> };
+	screens?: { results: ReadonlyArray<unknown> };
 	uploadedScreensId?: string;
 }): ShareBadgeRecord[] {
 	const checkRecords = new Map<string, ShareBadgeRecord>();
@@ -120,38 +111,32 @@ function buildBadgeRecords({
 	if (present.screens) {
 		records.push({
 			kind: "screens",
-			...present.screens,
+			id: present.screens.id,
+			changedCount: present.screens.changedCount,
 		});
 	} else if (uploadedScreensId && screens) {
 		records.push({
 			kind: "screens",
 			id: uploadedScreensId,
-			...countScreenStatuses(screens.results),
+			changedCount: screens.results.length,
 		});
 	}
 	return records;
 }
-
 class Refused extends Error {}
 class LocalError extends UsageError {}
-
 function shareError(error: unknown) {
-	if (
-		(error instanceof ORPCError && error.status === 401) ||
-		(error instanceof CloudStoreError && error.code === "unauthenticated")
-	) {
-		return "lapdog login expired; run lapdog auth login";
-	}
-	return error instanceof Refused || error instanceof LocalError
-		? error.message
-		: "could not share results";
+	return error instanceof ORPCError && error.status === 401
+		? "lapdog login expired; run lapdog auth login"
+		: error instanceof Refused || error instanceof LocalError
+			? error.message
+			: "could not share results";
 }
-
 async function manage(ports: CommandPorts, value?: string) {
 	const apiUrl = ports.auth.resolveApiUrl();
 	const auth = await ports.auth.resolveToken(apiUrl);
 	if (!auth) throw new Refused("sign in with lapdog auth login first");
-	const { shares } = ports.createCloudClient({ apiUrl, token: auth.token });
+	const { shares } = createCloudClient({ apiUrl, token: auth.token });
 	const links = await shares.list();
 	if (value === undefined) {
 		for (const l of links) {
@@ -178,59 +163,154 @@ async function manage(ports: CommandPorts, value?: string) {
 	ports.print(`revoked ${matches[0].url}`);
 }
 
-async function resolveShareTargets(ref: string, ports: CommandPorts) {
+export async function publish({
+	commit: ref,
+	force,
+	json,
+	markdown,
+}: {
+	commit: string;
+	force?: boolean;
+	json?: boolean;
+	markdown?: boolean;
+}) {
+	const cwd = process.cwd();
 	const commit = ShaSchema.parse(
-		await ports.git.resolveCommit(ports.cwd, ref).catch(() => {
+		await resolveCommit(cwd, ref).catch(() => {
 			throw new LocalError(`could not resolve commit ${ref}`);
 		}),
 	);
-	const github = await ports.readGitHubRepo().catch(() => {
-		throw new LocalError("expected a GitHub origin");
-	});
-	const repo = RepoSchema.parse(repoSlug(github));
-	const { root, branch } = await ports.repoContext().catch(() => {
+	const repo = await repoSlug()
+		.then((slug) => RepoSchema.parse(slug))
+		.catch(() => {
+			throw new LocalError("expected a GitHub origin");
+		});
+	const branch = await currentBranch(cwd);
+	const localStore = await createLocalStore(cwd).catch(() => {
 		throw new LocalError("could not read local results");
 	});
-	const store = await ports
-		.createCLIStore({ cwd: ports.cwd, context: { root, branch, repo: github } })
-		.catch(() => {
-			throw new LocalError("could not read local results");
-		});
-	return { commit, repo, branch, store };
-}
-
-function renderShareOutput(
-	{
-		commit,
-		repo,
-		link,
-		reused,
-		present,
-		syncResult,
-		json,
-		markdown,
-	}: {
-		commit: string;
-		repo: string;
-		link: CreatedShare;
-		reused: boolean;
-		present: SharePresent;
-		syncResult: SyncResult;
-		json?: boolean;
-		markdown?: boolean;
-	},
-	ports: CommandPorts,
-) {
+	const local = await localStore.readCommit(commit).catch(() => {
+		throw new LocalError("could not read local results");
+	});
+	const apiUrl = resolveApiUrl();
+	const auth = await resolveToken(apiUrl);
+	const { shares } = createCloudClient({ apiUrl, token: auth?.token });
 	const short = commit.slice(0, 7);
+	const empty = new Refused(
+		`nothing recorded for ${short}; run lapdog checks first`,
+	);
+	const hasLocal =
+		local.checks.length > 0 || local.runs.length > 0 || !!local.screens;
+	if (!(auth || hasLocal)) throw empty;
+	const link = auth
+		? await shares.create({ repo, commit, ...(force ? { force: true } : {}) })
+		: await shares.createTemporary({ repo, commit });
+	const reused = "reused" in link ? link.reused : false;
+	const present =
+		"present" in link ? link.present : { checks: [], runs: [], screens: null };
+	const presentCheckNames = new Set(present.checks.map((c) => c.name));
+	const checks = local.checks.filter((c) => !presentCheckNames.has(c.name));
+	const { selected: runs, skippedSha256 } = selectRunsToUpload(
+		local.runs,
+		present.runs,
+	);
+	if (skippedSha256.length > 0) {
+		console.error(SHA256_SKIP_WARNING);
+	}
+	const screens = present.screens ? undefined : local.screens;
+	const uploaded = {
+		checks: checks.map((c) => c.name),
+		runs: runs.map((r) => r.record.name),
+		screens: !!screens,
+	};
+	const deps = {
+		apiUrl,
+		strict: true,
+		resolveToken: async () =>
+			"uploadKey" in link
+				? { token: link.uploadKey, source: "env" as const }
+				: auth,
+		stdout: () => undefined,
+		stderr: () => {
+			throw new Refused("could not upload results");
+		},
+	};
+	const cloudStore = new CloudStore({ deps });
+	let uploadedRunId: string | undefined;
+	let uploadedScreensId: string | undefined;
+	try {
+		if (
+			!(hasLocal || present.screens) &&
+			present.checks.length === 0 &&
+			present.runs.length === 0
+		)
+			throw empty;
+		if (!json && (checks.length > 0 || runs.length > 0 || screens))
+			console.error(
+				formatUploadSummary({
+					checks: checks.length,
+					screens: !!screens,
+					runs: runs.length,
+					short,
+				}),
+			);
+		if (checks.length > 0) {
+			const localPaths = new Map<string, string>();
+			const logs = await Promise.all(
+				checks.map(async ({ name }) => {
+					const { path, log } = await localStore.checkLog(commit, name);
+					if (path) localPaths.set(name, path);
+					return { name, log };
+				}),
+			);
+			const res = await cloudStore.writeChecks({
+				localPaths,
+				repo,
+				branch,
+				sha: commit,
+				checks,
+				logs,
+			});
+			uploadedRunId = res.id;
+		}
+		for (const r of runs) {
+			const { path, log } = await localStore.runLog(commit, r.id);
+			await cloudStore.writeRun({
+				repo,
+				branch,
+				localId: r.id,
+				localPath: path,
+				record: r.record,
+				files:
+					log === undefined
+						? []
+						: [
+								{
+									name: "output.log",
+									bytes: Buffer.from(log, "utf8"),
+									mediaType: "text/plain",
+								},
+							],
+			});
+		}
+		if (screens?.outDir) {
+			const res = await cloudStore.writeScreens({
+				...screens,
+				outDir: screens.outDir,
+				repo,
+				branch,
+			});
+			uploadedScreensId = res.id;
+		}
+	} catch (error) {
+		if (auth && !reused)
+			await shares.revoke({ id: link.id }).catch(() => undefined);
+		throw error;
+	}
 	const { url, access, expiresAt } = link;
 	const claimUrl = "claimUrl" in link ? link.claimUrl : undefined;
-	const uploaded = {
-		checks: syncResult.checks.map((c) => c.name),
-		runs: syncResult.runs.map((r) => r.record.name),
-		screens: Boolean(syncResult.screens),
-	};
 	if (json) {
-		ports.print(
+		console.log(
 			JSON.stringify({
 				url,
 				claimUrl,
@@ -244,7 +324,7 @@ function renderShareOutput(
 		);
 		return;
 	}
-	const statusOut = markdown ? ports.log : ports.print;
+	const statusOut = markdown ? console.error : console.log;
 	for (const line of formatShareLines({
 		short,
 		url,
@@ -257,112 +337,23 @@ function renderShareOutput(
 		statusOut(line);
 	}
 	if (markdown) {
-		ports.print(
+		console.log(
 			renderShareMarkdown({
 				shareUrl: url,
 				repo,
 				commit,
 				records: buildBadgeRecords({
 					present,
-					checks: syncResult.checks,
-					uploadedRunId: syncResult.uploadedRunId,
-					screens: syncResult.screens,
-					uploadedScreensId: syncResult.uploadedScreensId,
+					checks,
+					uploadedRunId,
+					screens,
+					uploadedScreensId,
 				}),
-				notRun:
-					syncResult.local.notRun.length > 0
-						? syncResult.local.notRun
-						: undefined,
+				notRun: local.notRun.length > 0 ? local.notRun : undefined,
 			}),
 		);
 	}
 }
-
-export async function publish(
-	{
-		commit: ref,
-		force,
-		json,
-		markdown,
-	}: {
-		commit: string;
-		force?: boolean;
-		json?: boolean;
-		markdown?: boolean;
-	},
-	ports: CommandPorts,
-) {
-	const { commit, repo, branch, store } = await resolveShareTargets(ref, ports);
-	const apiUrl = ports.auth.resolveApiUrl();
-	const auth = await ports.auth.resolveToken(apiUrl);
-	const { shares } = ports.createCloudClient({ apiUrl, token: auth?.token });
-	const short = commit.slice(0, 7);
-	const empty = new Refused(
-		`nothing recorded for ${short}; run lapdog checks first`,
-	);
-
-	let localReadDone = false;
-	let link: CreatedShare | undefined;
-	let reused = false;
-	let present: SharePresent = { checks: [], runs: [], screens: null };
-	let syncResult: SyncResult;
-	try {
-		syncResult = await store.sync(commit, {
-			repo,
-			branch,
-			prepare: async (local) => {
-				localReadDone = true;
-				const hasLocal =
-					local.checks.length > 0 ||
-					local.runs.length > 0 ||
-					Boolean(local.screens);
-				if (!(auth || hasLocal)) throw empty;
-				const created = auth
-					? await shares.create({
-							repo,
-							commit,
-							...(force ? { force: true } : {}),
-						})
-					: await shares.createTemporary({ repo, commit });
-				link = created;
-				reused = "reused" in created ? created.reused : false;
-				present = "present" in created ? created.present : present;
-				if (
-					!(hasLocal || present.screens) &&
-					present.checks.length === 0 &&
-					present.runs.length === 0
-				) {
-					throw empty;
-				}
-				return {
-					present,
-					apiUrl,
-					token: "uploadKey" in created ? created.uploadKey : auth?.token,
-				};
-			},
-			onUploadStart: ({ checks, runs, screens }) => {
-				if (!json && (checks > 0 || runs > 0 || screens)) {
-					ports.log(formatUploadSummary({ checks, screens, runs, short }));
-				}
-			},
-		});
-	} catch (error) {
-		if (!localReadDone) {
-			throw new LocalError("could not read local results");
-		}
-		if (link && auth && !reused) {
-			await shares.revoke({ id: link.id }).catch(() => undefined);
-		}
-		throw error;
-	}
-
-	if (!link) throw empty;
-	renderShareOutput(
-		{ commit, repo, link, reused, present, syncResult, json, markdown },
-		ports,
-	);
-}
-
 export function configureShare(command: Command) {
 	command
 		.description("Share the latest results for a commit")
@@ -375,7 +366,7 @@ export function configureShare(command: Command) {
 				command.error("invalid commit", { exitCode: 2 });
 			if (options.json && options.markdown)
 				command.error("use --json or --markdown, not both", { exitCode: 2 });
-			await invoke((ports) => publish(options, ports), { error: shareError });
+			await invoke(() => publish(options), { error: shareError });
 		});
 	command
 		.command("list")

@@ -1,11 +1,6 @@
 import type { Attachment } from "./attachment.js";
-import type {
-	CheckRecord,
-	RunRecord,
-	ScreenStatus,
-	StoredNotRun,
-	Variant,
-} from "./records.js";
+import type { CheckOutcome } from "./outcomes.js";
+import type { RunRecord } from "./run-record.js";
 
 export type StoredRun = {
 	id: string;
@@ -14,14 +9,24 @@ export type StoredRun = {
 	hasLog: boolean;
 };
 
+export type CheckRecord = {
+	name: string;
+	outcome: CheckOutcome;
+};
+
 export type StoredCheck = CheckRecord & {
 	createdAt?: string;
 	uploader?: string;
 };
 
+export type StoredNotRun = {
+	job: string;
+	reason: string;
+};
+
 export type ScreenStoryImage = {
 	githubUrl?: string;
-	variant: Variant;
+	label: string;
 	file: string;
 };
 
@@ -29,7 +34,7 @@ export type ScreenStory = {
 	id: string;
 	title: string;
 	name: string;
-	status: ScreenStatus;
+	status: "Changed" | "Added" | "Removed";
 	images: ScreenStoryImage[];
 };
 
@@ -50,55 +55,10 @@ export type CommitRecords = {
 	screens?: StoredScreens;
 };
 
-export type LogTarget =
-	| { kind: "check"; commit: string; name: string }
-	| { kind: "run"; commit: string; id: string };
-
-export type StoredLog = {
-	content: string;
-	localPath?: string;
-};
-
-export type CloudErrorCode =
-	| "not_authenticated"
-	| "missing_origin"
-	| "missing_app"
-	| "unauthenticated"
-	| "upload_failed"
-	| "partial_upload";
-
-export class CloudStoreError extends Error {
-	readonly code: CloudErrorCode;
-	readonly recordId?: string;
-	readonly recordUrl?: string;
-	readonly missing?: string[];
-	readonly localLocation?: string;
-
-	constructor(
-		code: CloudErrorCode,
-		message: string,
-		options?: {
-			recordId?: string;
-			recordUrl?: string;
-			missing?: string[];
-			localLocation?: string;
-		},
-	) {
-		super(message);
-		this.name = "CloudStoreError";
-		this.code = code;
-		this.recordId = options?.recordId;
-		this.recordUrl = options?.recordUrl;
-		this.missing = options?.missing;
-		this.localLocation = options?.localLocation;
-	}
-}
-
 export type WriteRunInput = {
 	record: RunRecord;
 	files: Attachment[];
 	localId?: string;
-	localPath?: string;
 	repo?: string;
 	branch?: string;
 	noUpload?: boolean;
@@ -108,7 +68,6 @@ export type WriteRunResult = {
 	uploadError?: string;
 	id: string;
 	url?: string;
-	localPath?: string;
 };
 
 export type WriteChecksInput = {
@@ -117,7 +76,6 @@ export type WriteChecksInput = {
 	branch?: string;
 	checks: CheckRecord[];
 	logs: Array<{ name: string; log?: string }>;
-	localPaths?: ReadonlyMap<string, string>;
 	notRun?: {
 		workflowFile: string;
 		entries: StoredNotRun[];
@@ -129,7 +87,6 @@ export type WriteChecksResult = {
 	uploadError?: string;
 	id?: string;
 	url?: string;
-	localPaths?: ReadonlyMap<string, string>;
 };
 
 export type WriteScreensInput = {
@@ -145,7 +102,6 @@ export type WriteScreensInput = {
 };
 
 export type WriteScreensResult = {
-	uploadError?: string;
 	id?: string;
 	url?: string;
 };
@@ -156,16 +112,17 @@ export interface Store {
 		name: string,
 	): Promise<{ id: string; record: RunRecord } | undefined>;
 	listRuns(commit: string): Promise<StoredRun[]>;
+	readRunLog(commit: string, id: string): Promise<string | undefined>;
 	writeRun(input: WriteRunInput): Promise<WriteRunResult>;
 
 	listChecks(
 		commit: string,
 	): Promise<{ checks: StoredCheck[]; notRun: StoredNotRun[] }>;
+	readCheckLog(commit: string, name: string): Promise<string | undefined>;
 	writeChecks(input: WriteChecksInput): Promise<WriteChecksResult>;
 
 	readScreens(commit: string): Promise<StoredScreens | undefined>;
 	writeScreens(input: WriteScreensInput): Promise<WriteScreensResult>;
 
-	readLog(target: LogTarget): Promise<StoredLog | undefined>;
 	readCommit(commit: string): Promise<CommitRecords>;
 }

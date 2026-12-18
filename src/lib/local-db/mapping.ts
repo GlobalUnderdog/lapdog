@@ -1,18 +1,12 @@
 import { basename } from "node:path";
 import { z } from "zod";
 import { CheckOutcomeSchema } from "../../core/outcomes.js";
+import { runRecord } from "../../core/run-record.js";
+import type { CheckRecord, ScreenStory } from "../../core/store.js";
 import {
-	type CheckRecord,
-	RunRecordSchema,
-	ScreenStatusSchema,
-	type Variant,
-	variants,
-} from "../../core/records.js";
-import type { ScreenStory } from "../../core/store.js";
-import type {
-	checkResult,
-	commandRun,
-	screenRun,
+	type checkResult,
+	type commandRun,
+	type screenRun,
 	screenStory,
 } from "./schema.js";
 
@@ -21,11 +15,10 @@ export const notRunSchema = z.object({
 	entries: z.array(z.object({ job: z.string(), reason: z.string() })),
 });
 export const imageFile = z.string().regex(/^[\w-]+\.png$/);
-
 export function readRun(row: typeof commandRun.$inferSelect) {
 	return {
 		id: row.id,
-		record: RunRecordSchema.parse({
+		record: runRecord.parse({
 			version: 1,
 			name: row.name,
 			commit: row.sha,
@@ -37,7 +30,6 @@ export function readRun(row: typeof commandRun.$inferSelect) {
 		}),
 	};
 }
-
 export function readCheck(
 	row: typeof checkResult.$inferSelect & { createdAt: Date },
 ) {
@@ -48,27 +40,37 @@ export function readCheck(
 	};
 }
 
+const statuses = {
+	Changed: "changed",
+	Added: "added",
+	Removed: "removed",
+} as const;
+const labels = {
+	changed: "Changed",
+	added: "Added",
+	removed: "Removed",
+} as const;
 export function readStory(
 	row: typeof screenStory.$inferSelect,
 	paths: Array<{ pathname: string; githubUrl: string | null } | null>,
 ): ScreenStory {
+	const status = z.enum(screenStory.status.enumValues).parse(row.status);
 	return {
 		id: row.storyId,
 		title: row.title,
 		name: row.name,
-		status: ScreenStatusSchema.parse(row.status),
-		images: variants.flatMap((variant, i) => {
-			const path = paths[i];
-			return path === null
+		status: labels[status],
+		images: paths.flatMap((path, i) =>
+			path === null
 				? []
 				: [
 						{
-							variant,
+							label: ["Before", "After", "Diff"][i],
 							file: imageFile.parse(basename(path.pathname)),
 							githubUrl: path.githubUrl ?? undefined,
 						},
-					];
-		}),
+					],
+		),
 	};
 }
 
@@ -100,8 +102,8 @@ export function writeStory(
 	story: ScreenStory,
 	artifactId: (file: string) => string | undefined,
 ): typeof screenStory.$inferInsert {
-	const image = (variant: Variant) => {
-		const item = story.images.find((i) => i.variant === variant);
+	const image = (label: string) => {
+		const item = story.images.find((i) => i.label === label);
 		return item && artifactId(item.file);
 	};
 	return {
@@ -109,9 +111,9 @@ export function writeStory(
 		storyId: story.id,
 		title: story.title,
 		name: story.name,
-		status: story.status,
-		beforeArtifactId: image("before"),
-		afterArtifactId: image("after"),
-		diffArtifactId: image("diff"),
+		status: statuses[story.status],
+		beforeArtifactId: image("Before"),
+		afterArtifactId: image("After"),
+		diffArtifactId: image("Diff"),
 	};
 }

@@ -41,7 +41,7 @@ Next:
 - A `package.json` script becomes a Check if it is named `lint`, `format:check`, `typecheck`, `type-check`, `check`, `test`, `test:unit`, `test:integration`, `build`, `test:e2e`, `e2e`, or `verify`. A Check name uses `-` for `:`.
 - The package manager comes from `packageManager`, else the lockfile, else npm.
 - A script that runs another Check depends on it. A script that only runs other Checks is left out.
-- Workflow `run:` commands that no Check covers are listed as comments in `lapdog.yml`.
+- Workflow `run:` commands that no Check covers are printed, listed as comments in `lapdog.yml`, and the first next step asks for a Check for each.
 - With no matching script, it writes no file and prints the workflow commands.
 - `--install-skill` writes the skill for Claude Code and Codex, replacing an older copy.
 

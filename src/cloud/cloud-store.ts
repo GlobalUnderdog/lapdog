@@ -1,34 +1,54 @@
-import {
-	type CommitRecordsOutput,
-	type RunRecord,
-	ShaSchema,
-	type StoredNotRun,
-	variants,
-} from "../core/records.js";
-import {
-	CloudStoreError,
-	type CommitRecords,
-	type LogTarget,
-	type Store,
-	type StoredCheck,
-	type StoredLog,
-	type StoredRun,
-	type StoredScreens,
-	type WriteChecksInput,
-	type WriteChecksResult,
-	type WriteRunInput,
-	type WriteRunResult,
-	type WriteScreensInput,
-	type WriteScreensResult,
+import type { RunRecord } from "../core/run-record.js";
+import type {
+	CommitRecords,
+	ScreenStory,
+	Store,
+	StoredCheck,
+	StoredNotRun,
+	StoredRun,
+	StoredScreens,
+	WriteChecksInput,
+	WriteChecksResult,
+	WriteRunInput,
+	WriteRunResult,
+	WriteScreensInput,
+	WriteScreensResult,
 } from "../core/store.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
 import { createCloudClient } from "./client.js";
-import { uploadChecks, uploadRun, uploadScreens } from "./upload.js";
+import { type CommitRecordsOutput, ShaSchema, variants } from "./contract.js";
+import { uploadChecks } from "./upload.js";
+import { uploadRun } from "./upload-run.js";
+import { uploadScreens } from "./upload-screens.js";
 import { API_TIMEOUT_MS, type UploadDeps } from "./upload-transport.js";
 
 export interface CloudStoreOptions {
 	deps?: UploadDeps;
 	resolveRepoContext?: () => Promise<{ repo: string; branch: string } | null>;
+}
+
+function capitalizeStatus(
+	status: "changed" | "added" | "removed",
+): ScreenStory["status"] {
+	switch (status) {
+		case "changed":
+			return "Changed";
+		case "added":
+			return "Added";
+		case "removed":
+			return "Removed";
+	}
+}
+
+function capitalizeVariant(variant: (typeof variants)[number]): string {
+	switch (variant) {
+		case "before":
+			return "Before";
+		case "after":
+			return "After";
+		case "diff":
+			return "Diff";
+	}
 }
 
 export class CloudStore implements Store {
@@ -130,12 +150,12 @@ export class CloudStore implements Store {
 						id: s.id,
 						title: s.title,
 						name: s.name,
-						status: s.status,
+						status: capitalizeStatus(s.status),
 						images: variants.flatMap((variant) =>
 							s.images[variant] || s.githubUrls[variant]
 								? [
 										{
-											variant,
+											label: capitalizeVariant(variant),
 											githubUrl: s.githubUrls[variant] ?? undefined,
 											file: `${s.id}-${variant}.png`,
 										},
@@ -184,6 +204,17 @@ export class CloudStore implements Store {
 		return runs;
 	}
 
+	async readRunLog(commit: string, id: string): Promise<string | undefined> {
+		const key = `${commit}:${id}`;
+		let url = this.runLogUrls.get(key);
+		if (!(url || this.loadedCommits.has(commit))) {
+			await this.readCommit(commit);
+			url = this.runLogUrls.get(key);
+		}
+		if (!url) return undefined;
+		return await this.fetchLog(url);
+	}
+
 	async listChecks(
 		commit: string,
 	): Promise<{ checks: StoredCheck[]; notRun: StoredNotRun[] }> {
@@ -191,66 +222,23 @@ export class CloudStore implements Store {
 		return { checks, notRun };
 	}
 
-	async readLog(target: LogTarget): Promise<StoredLog | undefined> {
-		const key =
-			target.kind === "check"
-				? `${target.commit}:${target.name}`
-				: `${target.commit}:${target.id}`;
-		const urls = target.kind === "check" ? this.checkLogUrls : this.runLogUrls;
-		let url = urls.get(key);
-		if (!(url || this.loadedCommits.has(target.commit))) {
-			await this.readCommit(target.commit);
-			url = urls.get(key);
+	async readCheckLog(
+		commit: string,
+		name: string,
+	): Promise<string | undefined> {
+		const key = `${commit}:${name}`;
+		let url = this.checkLogUrls.get(key);
+		if (!(url || this.loadedCommits.has(commit))) {
+			await this.readCommit(commit);
+			url = this.checkLogUrls.get(key);
 		}
 		if (!url) return undefined;
-		return { content: await this.fetchLog(url) };
+		return await this.fetchLog(url);
 	}
 
 	async readScreens(commit: string): Promise<StoredScreens | undefined> {
 		const { screens } = await this.readCommit(commit);
 		return screens;
-	}
-
-	private async resolveWriteParams(
-		input: { repo?: string; branch?: string },
-		localLocation?: string,
-	): Promise<{
-		repo: string;
-		branch: string;
-		deps: UploadDeps;
-	}> {
-		const apiUrl = this.deps.apiUrl ?? resolveApiUrl();
-		const tokenResolver = this.deps.resolveToken ?? resolveToken;
-		const auth = await tokenResolver(apiUrl);
-		if (!auth) {
-			throw new CloudStoreError(
-				"not_authenticated",
-				"not authenticated with lapdog cloud",
-			);
-		}
-		let repo = input.repo;
-		let branch = input.branch;
-		if (!(repo && branch)) {
-			const context = await this.resolveRepoContext?.();
-			if (!context) {
-				throw new CloudStoreError(
-					"missing_origin",
-					"expected a GitHub origin",
-					{ localLocation },
-				);
-			}
-			repo = context.repo;
-			branch = context.branch;
-		}
-		return {
-			repo,
-			branch,
-			deps: {
-				...this.deps,
-				apiUrl,
-				resolveToken: async () => auth,
-			},
-		};
 	}
 
 	async writeRun(
@@ -261,12 +249,34 @@ export class CloudStore implements Store {
 			return { id: localId };
 		}
 
+		let repo = input.repo;
+		let branch = input.branch;
 		const { localPath } = input;
-		const localLocation = localPath ? `it is in ${localPath}` : undefined;
-		const { repo, branch, deps } = await this.resolveWriteParams(
-			input,
-			localLocation,
-		);
+		let effectiveDeps = this.deps;
+
+		if (!(repo && branch)) {
+			const apiUrl = this.deps.apiUrl ?? resolveApiUrl();
+			const tokenResolver = this.deps.resolveToken ?? resolveToken;
+			const auth = await tokenResolver(apiUrl);
+			if (!auth) {
+				return { id: localId };
+			}
+			const context = await this.resolveRepoContext?.();
+			if (!context) {
+				const stderr = this.deps.stderr ?? console.error;
+				stderr(
+					`warning: could not upload log (expected a GitHub origin)${localPath ? `; it is in ${localPath}` : ""}`,
+				);
+				return { id: localId };
+			}
+			repo = context.repo;
+			branch = context.branch;
+			effectiveDeps = {
+				...this.deps,
+				apiUrl,
+				resolveToken: async () => auth,
+			};
+		}
 
 		const outputLog = input.files.find(
 			(file) => file.name === "output.log",
@@ -281,7 +291,7 @@ export class CloudStore implements Store {
 				localPath,
 				noUpload: input.noUpload,
 			},
-			deps,
+			effectiveDeps,
 		);
 		this.loadedCommits.delete(input.record.commit);
 		return {
@@ -296,13 +306,14 @@ export class CloudStore implements Store {
 		if (input.noUpload || input.checks.length === 0) {
 			return {};
 		}
-		const paths = input.localPaths ? [...input.localPaths.values()] : [];
-		const localLocation =
-			paths.length > 0 ? `local logs: ${paths.join(", ")}` : undefined;
-		const { repo, branch, deps } = await this.resolveWriteParams(
-			input,
-			localLocation,
-		);
+		let repo = input.repo;
+		let branch = input.branch;
+		if (!(repo && branch)) {
+			const context = await this.resolveRepoContext?.();
+			if (!context) return {};
+			repo = context.repo;
+			branch = context.branch;
+		}
 		const uploaded = await uploadChecks(
 			{
 				repo,
@@ -317,7 +328,7 @@ export class CloudStore implements Store {
 				notRun: input.notRun,
 				noUpload: input.noUpload,
 			},
-			deps,
+			this.deps,
 		);
 		this.loadedCommits.delete(input.sha);
 		return uploaded ? { id: uploaded.id, url: uploaded.url } : {};
@@ -327,7 +338,14 @@ export class CloudStore implements Store {
 		if (input.noUpload) {
 			return {};
 		}
-		const { repo, branch, deps } = await this.resolveWriteParams(input);
+		let repo = input.repo;
+		let branch = input.branch;
+		if (!(repo && branch)) {
+			const context = await this.resolveRepoContext?.();
+			if (!context) return {};
+			repo = context.repo;
+			branch = context.branch;
+		}
 		const uploaded = await uploadScreens(
 			{
 				repo,
@@ -340,7 +358,7 @@ export class CloudStore implements Store {
 				outDir: input.outDir,
 				noUpload: input.noUpload,
 			},
-			deps,
+			this.deps,
 		);
 		this.loadedCommits.delete(input.headSha);
 		return uploaded ? { id: uploaded.id, url: uploaded.url } : {};

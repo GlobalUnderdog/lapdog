@@ -1,14 +1,13 @@
 import { ORPCError } from "@orpc/client";
 import { describe, expect, test, vi } from "vitest";
-import { CloudStoreError } from "../core/store.js";
 import type { FetchLike } from "../lib/auth-client.js";
 import {
-	classifyCloudError,
 	describeError,
 	isMissingAppError,
 	isUnauthenticatedError,
 	prepareLogForUpload,
 	putBlob,
+	reportUploadError,
 	resolveUploadContext,
 } from "./upload-transport.js";
 
@@ -81,43 +80,61 @@ describe("upload-transport", () => {
 		expect(describeError("raw")).toBe("raw");
 	});
 
-	test("classifyCloudError classifies 412, 401, and generic upload failures", () => {
-		const missing = classifyCloudError(
-			new ORPCError("PRECONDITION_FAILED", { status: 412 }),
-		);
-		expect(missing).toBeInstanceOf(CloudStoreError);
-		expect(missing.code).toBe("missing_app");
+	test("reportUploadError handles strict, 412 silent skip, 401 warning, and generic warning", () => {
+		const stderr = vi.fn();
+		const err = new Error("offline");
 
-		const unauth = classifyCloudError(
-			new ORPCError("UNAUTHENTICATED", { status: 401 }),
-		);
-		expect(unauth.code).toBe("unauthenticated");
-		expect(unauth.message).toContain("lapdog login expired");
+		expect(() =>
+			reportUploadError(err, {
+				action: "could not upload logs",
+				itemLabel: "logs",
+				strict: true,
+				stderr,
+			}),
+		).toThrow("offline");
+		expect(stderr).not.toHaveBeenCalled();
 
-		const generic = classifyCloudError(
-			new Error("offline"),
-			"it is in .git/lapdog/attachments/run/abc/output.log",
+		reportUploadError(new ORPCError("PRECONDITION_FAILED", { status: 412 }), {
+			action: "could not upload logs",
+			itemLabel: "logs",
+			stderr,
+		});
+		expect(stderr).not.toHaveBeenCalled();
+
+		reportUploadError(new ORPCError("UNAUTHENTICATED", { status: 401 }), {
+			action: "could not upload screenshots",
+			itemLabel: "screenshots",
+			stderr,
+		});
+		expect(stderr).toHaveBeenLastCalledWith(
+			"warning: lapdog login expired; run lapdog auth login to upload screenshots",
 		);
-		expect(generic.code).toBe("upload_failed");
-		expect(generic.message).toBe("offline");
-		expect(generic.localLocation).toBe(
-			"it is in .git/lapdog/attachments/run/abc/output.log",
+
+		reportUploadError(err, {
+			action: "could not upload log",
+			itemLabel: "logs",
+			localLocation: "it is in .git/lapdog/attachments/run/abc/output.log",
+			stderr,
+		});
+		expect(stderr).toHaveBeenLastCalledWith(
+			"warning: could not upload log (offline); it is in .git/lapdog/attachments/run/abc/output.log",
 		);
 	});
 
-	test("resolveUploadContext throws not_authenticated when unauthenticated and builds context when authenticated", async () => {
-		await expect(
-			resolveUploadContext("org/repo", {
+	test("resolveUploadContext returns null when unauthenticated and builds context when authenticated", async () => {
+		expect(
+			await resolveUploadContext("org/repo", {
 				apiUrl: "https://cloud.test",
 				resolveToken: () => Promise.resolve(null),
 			}),
-		).rejects.toMatchObject({ code: "not_authenticated" });
+		).toBeNull();
 
 		const ctx = await resolveUploadContext("org/repo", {
 			apiUrl: "https://cloud.test",
-			requireApp: false,
+			strict: true,
 			resolveToken: () => Promise.resolve({ token: "tok", source: "env" }),
 		});
-		expect(ctx.client).toBeDefined();
+		expect(ctx).not.toBeNull();
+		expect(ctx?.strict).toBe(true);
 	});
 });

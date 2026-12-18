@@ -36,7 +36,7 @@ async function readWorkflows(
 	);
 }
 
-/** Returns the package manager so the next steps can name the right command. */
+/** Returns what the next steps need to name. */
 async function writeConfig(root: string, ports: CommandPorts) {
 	const { files, print } = ports;
 	const entries = new Set(await files.listFiles(root));
@@ -44,7 +44,7 @@ async function writeConfig(root: string, ports: CommandPorts) {
 	const manager = packageManager(pkg.packageManager, entries);
 	if (entries.has("lapdog.yml")) {
 		print("kept the existing lapdog.yml");
-		return manager;
+		return { manager, missing: [] };
 	}
 	const scripts = (pkg.scripts ?? {}) as Record<string, unknown>;
 	const checks = planChecks(scripts, manager);
@@ -57,7 +57,7 @@ async function writeConfig(root: string, ports: CommandPorts) {
 			"no lint, typecheck, test, or build script in package.json; lapdog.yml not written",
 		);
 		for (const line of missing) print(`  workflow command: ${line}`);
-		return manager;
+		return { manager, missing: [] };
 	}
 	await files.writeText(
 		join(root, "lapdog.yml"),
@@ -67,11 +67,10 @@ async function writeConfig(root: string, ports: CommandPorts) {
 		`created lapdog.yml\n${checks.length} Checks: ${checks.map((check) => check.name).join(", ")}`,
 	);
 	if (missing.length > 0) {
-		print(
-			`${missing.length} workflow commands have no Check; see the comments in lapdog.yml`,
-		);
+		console.log("Workflow commands with no Check yet:");
+		for (const line of missing) print(`  ${line}`);
 	}
-	return manager;
+	return { manager, missing };
 }
 
 async function installSkill(root: string, { files, git, print }: CommandPorts) {
@@ -93,7 +92,7 @@ export async function init(
 	const root = await ports.git.repositoryRoot(ports.cwd).catch(() => {
 		throw new Error("error: not a git repository; run git init first");
 	});
-	const manager = await writeConfig(root, ports);
+	const { manager, missing } = await writeConfig(root, ports);
 	if (options.installSkill) await installSkill(root, ports);
 	const exec = {
 		npm: "npx",
@@ -101,9 +100,13 @@ export async function init(
 		yarn: "yarn",
 		bun: "bunx",
 	}[manager];
+	const review =
+		missing.length > 0
+			? "Add a Check to lapdog.yml for each workflow command listed above. Leave one out only if it cannot run on this machine, such as a deploy."
+			: "Review lapdog.yml: one Check for each command your pull request workflows run.";
 	print(`
 Next:
-1. Review lapdog.yml: one Check for each command your pull request workflows run.
+1. ${review}
 2. Commit it on a feature branch.
 3. Run \`${exec} lapdog checks\` and fix what fails until it exits 0.`);
 }
