@@ -21,6 +21,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - run: pnpm exec vitest run e2e/
       - name: Verify packed install
         run: |
           set -euo pipefail
@@ -60,7 +61,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:e2e
+      - run: pnpm build
+      - run: LAPDOG_GITHUB_E2E=1 pnpm exec vitest run e2e/github.e2e.test.ts
       - name: Sweep leftover test branches
         if: always()
         run: |
@@ -76,3 +78,25 @@ jobs:
               git push -q origin --delete "$name" || true
             fi
           done
+
+  act-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # actions/checkout v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      # pnpm/action-setup v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+      # actions/setup-node v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install act
+        run: |
+          set -euo pipefail
+          curl -sSL https://raw.githubusercontent.com/nektos/act/master/install.sh | sudo bash -s -- -b /usr/local/bin v0.2.99
+          act --version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: LAPDOG_ACT_E2E=1 pnpm exec vitest run e2e/act.e2e.test.ts

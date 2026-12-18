@@ -1,6 +1,6 @@
 {
 	"name": "lapdog",
-	"version": "2.0.0",
+	"version": "2.1.0",
 	"private": true,
 	"license": "MIT",
 	"type": "module",
@@ -12,19 +12,27 @@
 		"lapdog": "bin/lapdog.js"
 	},
 	"files": [
+		"drizzle",
 		"bin",
 		"dist"
 	],
 	"scripts": {
+		"db:generate": "drizzle-kit generate",
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-		"test": "vitest run",
-		"test:e2e": "pnpm build && LAPDOG_E2E=1 vitest run tests/github.e2e.test.ts",
+		"test": "vitest run --exclude 'e2e/**'",
+		"test:e2e": "pnpm build && vitest run e2e/",
 		"release": "node scripts/release.mts",
-		"verify": "pnpm lint && pnpm typecheck && pnpm build && vitest run"
+		"verify": "pnpm lint && pnpm typecheck && pnpm build && pnpm test"
 	},
 	"dependencies": {
+		"@libsql/client": "^0.17.4",
+		"@orpc/client": "^1.17.3",
+		"@orpc/contract": "^1.17.3",
+		"@orpc/openapi-client": "^1.17.3",
+		"@vercel/detect-agent": "^2.0.0",
 		"commander": "^15.1.0",
+		"drizzle-orm": "0.45.2",
 		"picomatch": "^4.0.7",
 		"pixelmatch": "^7.1.0",
 		"playwright": "^1.57.0",
@@ -39,6 +47,7 @@
 		"@types/picomatch": "^4.0.3",
 		"@types/pngjs": "^6.0.5",
 		"dedent": "^1.7.2",
+		"drizzle-kit": "^0.31.4",
 		"husky": "^9.1.7",
 		"lint-staged": "^17.6.2",
 		"typescript": "^5.7.2",

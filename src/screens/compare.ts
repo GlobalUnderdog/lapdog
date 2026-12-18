@@ -2,15 +2,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
+import type { Variant } from "../core/records.js";
+import type { ScreenStory } from "../core/store.js";
 import type { Manifest } from "./capture.js";
 
-export type StoryResult = {
-	title: string;
-	name: string;
-	status: "Added" | "Removed" | "Changed";
-	images: { label: string; file: string }[];
-};
-
+export type StoryResult = ScreenStory;
 type Capture = { manifest: Manifest; dir: string };
 
 function pad(image: PNG, width: number, height: number) {
@@ -59,10 +55,10 @@ export async function compareStories(
 				? undefined
 				: await readFile(join(head.dir, file));
 		const images: StoryResult["images"] = [];
-		const save = async (label: string, bytes: Buffer) => {
-			const name = `${id}-${label.toLowerCase()}.png`;
+		const save = async (variant: Variant, bytes: Buffer) => {
+			const name = `${id}-${variant}.png`;
 			await writeFile(join(outDir, name), bytes);
-			images.push({ label, file: name });
+			images.push({ variant, file: name });
 		};
 		if (baseImage && headImage) {
 			if (baseImage.equals(headImage)) continue;
@@ -83,22 +79,23 @@ export async function compareStories(
 			);
 			if (!changed && a.width === b.width && a.height === b.height) continue;
 			highlightChanges(beforeFrame, afterFrame, mask);
-			await save("Before", baseImage);
-			await save("After", headImage);
-			await save("Diff", PNG.sync.write(afterFrame));
+			await save("before", baseImage);
+			await save("after", headImage);
+			await save("diff", PNG.sync.write(afterFrame));
 		} else if (baseImage) {
-			await save("Before", baseImage);
+			await save("before", baseImage);
 		} else if (headImage) {
-			await save("After", headImage);
+			await save("after", headImage);
 		}
 		results.push({
+			id,
 			title: (headStory?.title ?? baseStory?.title ?? id).replace(
 				/^Marketing\//,
 				"",
 			),
 			name: headStory?.name ?? baseStory?.name ?? "",
 			status:
-				baseImage && headImage ? "Changed" : baseImage ? "Removed" : "Added",
+				baseImage && headImage ? "changed" : baseImage ? "removed" : "added",
 			images,
 		});
 	}

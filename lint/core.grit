@@ -1,0 +1,15 @@
+language js
+
+// The Core is pure: no clock, randomness, process state, console or network.
+or {
+	`Date.now()`,
+	`new Date()`,
+	`Math.random()`,
+	`process`,
+	`console`,
+	`fetch`,
+	`setTimeout`,
+	`setInterval`
+} as $impure where {
+	register_diagnostic(span=$impure, message="Keep src/core pure. Pass time from ports.now() and other external values as arguments.", severity="error")
+}

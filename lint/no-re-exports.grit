@@ -1,0 +1,8 @@
+language js
+
+or {
+	JsExportNamedFromClause(),
+	JsExportFromClause()
+} as $clause where {
+	register_diagnostic(span=$clause, message="Import directly from the module that defines the export.", severity="error")
+}

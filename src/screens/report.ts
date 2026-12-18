@@ -1,6 +1,15 @@
+import type { Variant } from "../core/records.js";
 import type { StoryResult } from "./compare.js";
 
-export const MARKER = "<!-- mockatoo-visual-diff -->";
+function capitalize(value: string): string {
+	return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function variantAlt(variant: Variant): string {
+	return variant === "diff"
+		? "Changes highlighted in green"
+		: capitalize(variant);
+}
 
 export function buildReport(
 	base: string,
@@ -8,13 +17,14 @@ export function buildReport(
 	results: StoryResult[],
 	url: (file: string) => string,
 	note?: string,
+	cloudUrl?: string,
 ) {
 	const sections = results.map(({ title, name, status, images }) => {
 		const label = name ? `${title} — ${name}` : title;
-		const heading = `### ${label} (${status})`;
-		const [first, second, overlay] = images.map(({ file, label }) => {
+		const heading = `### ${label} (${capitalize(status)})`;
+		const [first, second, overlay] = images.map(({ file, variant }) => {
 			const src = url(file);
-			return `[![${label === "Diff" ? "Changes highlighted in green" : label}](${src})](${src})`;
+			return `[![${variantAlt(variant)}](${src})](${src})`;
 		});
 		if (!overlay) return `${heading}\n\n${first}`;
 		return [
@@ -28,9 +38,9 @@ export function buildReport(
 		].join("\n\n");
 	});
 	return [
-		MARKER,
 		"## Visual Diff",
-		`\`${base.slice(0, 7)}\` → \`${head.slice(0, 7)}\``,
+		`\`${base.slice(0, 7)}\` → \`${head.slice(0, 7)}\`` +
+			(cloudUrl ? ` · [Interactive compare view](${cloudUrl})` : ""),
 		note,
 		...(sections.length > 0
 			? sections

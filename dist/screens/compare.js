@@ -40,10 +40,10 @@ export async function compareStories(base, head, outDir) {
             ? undefined
             : await readFile(join(head.dir, file));
         const images = [];
-        const save = async (label, bytes) => {
-            const name = `${id}-${label.toLowerCase()}.png`;
+        const save = async (variant, bytes) => {
+            const name = `${id}-${variant}.png`;
             await writeFile(join(outDir, name), bytes);
-            images.push({ label, file: name });
+            images.push({ variant, file: name });
         };
         if (baseImage && headImage) {
             if (baseImage.equals(headImage))
@@ -59,20 +59,21 @@ export async function compareStories(base, head, outDir) {
             if (!changed && a.width === b.width && a.height === b.height)
                 continue;
             highlightChanges(beforeFrame, afterFrame, mask);
-            await save("Before", baseImage);
-            await save("After", headImage);
-            await save("Diff", PNG.sync.write(afterFrame));
+            await save("before", baseImage);
+            await save("after", headImage);
+            await save("diff", PNG.sync.write(afterFrame));
         }
         else if (baseImage) {
-            await save("Before", baseImage);
+            await save("before", baseImage);
         }
         else if (headImage) {
-            await save("After", headImage);
+            await save("after", headImage);
         }
         results.push({
+            id,
             title: (headStory?.title ?? baseStory?.title ?? id).replace(/^Marketing\//, ""),
             name: headStory?.name ?? baseStory?.name ?? "",
-            status: baseImage && headImage ? "Changed" : baseImage ? "Removed" : "Added",
+            status: baseImage && headImage ? "changed" : baseImage ? "removed" : "added",
             images,
         });
     }

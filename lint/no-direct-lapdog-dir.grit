@@ -1,0 +1,13 @@
+language js
+
+// Direct .git/lapdog path construction outside LocalStore.
+or {
+	`join($..., "lapdog", $...)`,
+	`path.join($..., "lapdog", $...)`
+} as $call where {
+	$filename <: includes "src/",
+	! ($filename <: includes "src/lib/local-store.ts"),
+	! ($filename <: includes "src/lib/auth-store.ts"),
+	! ($filename <: includes ".test.ts"),
+	register_diagnostic(span=$call, message="Access .git/lapdog storage through LocalStore or CLIStore instead of constructing paths directly.", severity="error")
+}

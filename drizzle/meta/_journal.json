@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797526162333,
+      "tag": "0000_daily_mac_gargan",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797602743262,
+      "tag": "0001_github_url",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797606463433,
+      "tag": "0002_record_outcomes",
+      "breakpoints": true
+    }
+  ]
+}

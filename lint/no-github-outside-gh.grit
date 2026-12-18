@@ -1,0 +1,14 @@
+language js
+
+// Spawned gh binary, gh passed through command(), or a direct GitHub API
+// fetch, outside src/lib/clis/gh.ts.
+or {
+	`$fn("gh", $...)`,
+	`$fn(["gh", $...])`,
+	`$http("https://api.github.com$rest")`,
+	`$http("https://uploads.github.com$rest")`
+} as $call where {
+	$filename <: includes "src/",
+	! ($filename <: includes "src/lib/clis/gh.ts"),
+	register_diagnostic(span=$call, message="Call GitHub through src/lib/clis/gh.ts so every call acts as the Author through their gh login.", severity="error")
+}
