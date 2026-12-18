@@ -301,7 +301,7 @@ describe.skipIf(process.env.LAPDOG_GITHUB_E2E !== "1")(
 			expect(result.stderr).toContain(`pushed ${branch} to origin (${short})`);
 			expect(result.stdout).toMatch(/^pass +passed +\d+s$/m);
 			expect(result.stdout).toMatch(/^fail +failed +\d+s +exit 1$/m);
-			expect(result.stdout).toMatch(/^slow +failed +\d+s +timeout$/m);
+			expect(result.stdout).toMatch(/^slow +timed-out +\d+s$/m);
 			expect(result.stdout).toContain(
 				`posted 3 Commit Statuses to ${repoSlug()} ${short}; 2 of 3 Checks failed`,
 			);
