@@ -17,8 +17,12 @@ export const AGENT_CLIS: {
 	{ bin: "qwen", command: (p) => `qwen -i "${p}"` },
 	{ bin: "goose", command: (p) => `goose run -s -t "${p}"` },
 	{ bin: "kiro-cli", command: (p) => `kiro-cli chat "${p}"` },
-	{ bin: "cline", command: (p) => `cline -i "${p}"` },
+	{ bin: "cline", command: (p) => `cline --auto-approve false -i "${p}"` },
 	{ bin: "grok", command: (p) => `grok "${p}"` },
 	{ bin: "vibe", command: (p) => `vibe "${p}"` },
 	{ bin: "openhands", command: (p) => `openhands -t "${p}"` },
+	// Amp takes no prompt argument; piped text opens the TUI and is submitted.
+	{ bin: "amp", command: (p) => `echo "${p}" | amp` },
+	{ bin: "kilo", command: (p) => `kilo --prompt "${p}"` },
+	{ bin: "cn", command: (p) => `cn "${p}"` },
 ];

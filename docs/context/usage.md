@@ -36,7 +36,7 @@ Next, have a coding agent write lapdog.yml. Copy one of these:
 
 - It installs the skill for Claude Code, Codex, and other coding agents, in `.claude/skills/` and `.agents/skills/`, replacing an older copy.
 - It never writes `lapdog.yml`. The skill tells an agent how to choose the Checks.
-- In a terminal, it prints a command for each agent CLI on `PATH`: `claude`, `codex`, `cursor-agent`, `gemini`, `copilot`, `opencode`, `agy`, `auggie`, `devin`, `pi`, `droid`, `qwen`, `goose`, `kiro-cli`, `cline`, `grok`, `vibe`, and `openhands`. With none, it prints the prompt to paste.
+- In a terminal, it prints a command for each agent CLI on `PATH`: `claude`, `codex`, `cursor-agent`, `gemini`, `copilot`, `opencode`, `agy`, `auggie`, `devin`, `pi`, `droid`, `qwen`, `goose`, `kiro-cli`, `cline`, `grok`, `vibe`, `openhands`, `amp`, `kilo`, and `cn`. With none, it prints the prompt to paste.
 - Run by an agent, or with output that is not a terminal, it prints the prompt as the next step instead.
 
 ## Local Store
