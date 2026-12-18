@@ -72,7 +72,9 @@ export async function makeRepo(
 	await writeFile(join(dir, "tracked.txt"), "tracked\n");
 	git(["add", "."], dir);
 	git(["commit", "-qm", "initial"], dir);
-	git(["remote", "add", "origin", remote], dir);
+	const origin = "https://github.com/example/lapdog-test.git";
+	git(["remote", "add", "origin", origin], dir);
+	git(["config", `url.${remote}.insteadOf`, origin], dir);
 	const fakeBin = await fakeGh();
 	return {
 		dir,

@@ -10,7 +10,6 @@ import {
 	lastPidIn,
 	makeRepo,
 	readIfPresent,
-	runChecks,
 	sleep,
 	spawnChecks,
 	waitUntil,
@@ -317,7 +316,7 @@ describe("lapdog CLI contract: signals and interruption", () => {
 		}
 	});
 
-	test("a blocked repoSlug git child dies before the signal exit", {
+	test("a blocked origin lookup dies before the signal exit", {
 		timeout: 30000,
 	}, async () => {
 		const repo = await makeRepo();
@@ -329,7 +328,7 @@ describe("lapdog CLI contract: signals and interruption", () => {
 			BLOCKED_GIT_PID: pidFile,
 		});
 		try {
-			// The slug lookup inside statuses() blocks after the push.
+			// The origin lookup blocks before any Check can run.
 			await waitUntil(async () => (await lastPidIn(pidFile)) !== undefined);
 			runner.child.kill("SIGTERM");
 			await sleep(300);
@@ -350,7 +349,7 @@ describe("lapdog CLI contract: signals and interruption", () => {
 		}
 	});
 
-	test("a blocked preflight git child dies with the early signal handler", {
+	test("a blocked preflight git child dies before the signal exit", {
 		timeout: 30000,
 	}, async () => {
 		const repo = await makeRepo();
@@ -425,20 +424,5 @@ describe("lapdog CLI contract: signals and interruption", () => {
 			}
 			runner.child.kill("SIGKILL");
 		}
-	});
-
-	test("the stateful signal handler is installed before the early one is removed", async () => {
-		const repo = await makeRepo();
-		const swapLog = join(
-			await mkdtemp(join(tmpdir(), "lapdog-sig-")),
-			"swap.log",
-		);
-		const result = runChecks(repo, [], { LAPDOG_SWAP_LOG: swapLog });
-		expect(result.status).toBe(0);
-		const swap = (await readFile(swapLog, "utf8")).trim().split("\n");
-		expect(swap.indexOf("stateful-installed")).toBeGreaterThanOrEqual(0);
-		expect(swap.indexOf("early-removed")).toBeGreaterThan(
-			swap.indexOf("stateful-installed"),
-		);
 	});
 });

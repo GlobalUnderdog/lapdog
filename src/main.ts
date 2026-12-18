@@ -3,7 +3,9 @@ import { Command, CommanderError } from "commander";
 import packageJson from "../package.json" with { type: "json" };
 import { configureAuth } from "./auth/command.js";
 import { configureChecks } from "./checks/command.js";
+import { UsageError } from "./core/command.js";
 import { configureInit } from "./init/command.js";
+import { invoke } from "./lib/invoke.js";
 import { configureRun } from "./run/command.js";
 import { configureScreens } from "./screens/command.js";
 import { configureShare } from "./share/command.js";
@@ -24,12 +26,14 @@ export async function main() {
 		.allowUnknownOption()
 		.allowExcessArguments()
 		.helpOption(false)
-		.action(() => {
-			console.error(
-				"rerun was removed; use lapdog run --commit <sha> --name <name> --force",
-			);
-			process.exitCode = 2;
-		});
+		.action(() =>
+			invoke(() => {
+				throw new UsageError(
+					"rerun was removed; use lapdog run --commit <sha> --name <name> --force",
+				);
+			}),
+		);
+
 	configureAuth(program.command("auth"));
 	configureChecks(program.command("checks"), version);
 	configureScreens(program.command("screens"));

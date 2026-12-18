@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
 
@@ -244,13 +245,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export async function loadChecks(): Promise<{
+export async function loadChecks(cwd = process.cwd()): Promise<{
 	checks: Check[];
 	jobs?: number;
 }> {
 	let doc: unknown;
 	try {
-		doc = YAML.parse(await readFile("lapdog.yml", "utf8"));
+		doc = YAML.parse(await readFile(join(cwd, "lapdog.yml"), "utf8"));
 	} catch {
 		throw new Error("error: lapdog.yml: invalid YAML");
 	}

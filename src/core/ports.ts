@@ -2,18 +2,27 @@ import type { Attachment } from "./attachment.js";
 import type { StatusPost } from "./status.js";
 import type { Store } from "./store.js";
 
-export interface Ports {
-	now(): Date;
-}
+export type GitHubRepo = { owner: string; name: string };
 
-export interface RunPorts extends Ports {
+export type RepoContext = {
+	root: string;
+	repo?: GitHubRepo;
+	branch: string;
+	defaultBranch?: string;
+	head: string;
+};
+
+export interface RunPorts {
+	now(): Date;
 	root: string;
 	cwd: string;
+	head: string;
 	signal: AbortSignal;
 	store: Store;
 	log(message: string): void;
 	postStatus(post: StatusPost, commit: string): Promise<void>;
 	repo(): Promise<string>;
+	requirePushed(commit: string): Promise<void>;
 	commit(ref: string): Promise<string>;
 	status(root: string): Promise<string>;
 	execute(

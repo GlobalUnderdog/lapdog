@@ -8,7 +8,8 @@ export function printCheckResults(
 	results: Result[],
 	width: number,
 	now: Date,
-	notRun: NotRunJob[] = [],
+	notRun: NotRunJob[],
+	print: (line: string) => void,
 ): void {
 	for (const result of results) {
 		const name = result.check.name.padEnd(width);
@@ -28,12 +29,12 @@ export function printCheckResults(
 			if (final.status === "error") details.push(final.reason);
 		}
 		if (result.status === "reused") details.push(reuseNote(result, now));
-		console.log(
+		print(
 			`${name}  ${label}${details.length > 0 ? `  ${details.join(", ")}` : ""}`,
 		);
 	}
 	for (const entry of notRun) {
-		console.log(`${entry.job.padEnd(width)}  not run  ${entry.reason}`);
+		print(`${entry.job.padEnd(width)}  not run  ${entry.reason}`);
 	}
 }
 
@@ -57,6 +58,7 @@ export async function printFailurePreviews(
 		) => Promise<string | undefined>;
 	},
 	sha: string,
+	print: (line: string) => void,
 	localPaths?: ReadonlyMap<string, string>,
 ): Promise<void> {
 	for (const result of results) {
@@ -71,15 +73,15 @@ export async function printFailurePreviews(
 			continue;
 		}
 		if (log.length > 1500) {
-			console.log(
+			print(
 				`\n${result.check.name} output (last 1,500 of ${log.length} chars):\n${log.slice(-1500)}`,
 			);
 		} else {
-			console.log(`\n${result.check.name} output:\n${log}`);
+			print(`\n${result.check.name} output:\n${log}`);
 		}
 		const path = reused
 			? await store.checkLogPath?.(sha, result.check.name)
 			: localPaths?.get(result.check.name);
-		if (path) console.log(`full log: ${path}`);
+		if (path) print(`full log: ${path}`);
 	}
 }

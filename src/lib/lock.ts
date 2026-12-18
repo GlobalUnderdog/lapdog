@@ -2,15 +2,13 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
-import { probeFlock, startLockWrapper } from "./clis/process.js";
+import { spawnTracked } from "./clis/process.js";
 
 // LAPDOG_LOCK moves the default lock file; LAPDOG_LOCK_HELD marks the
-// re-exec'd child so it does not take the lock again (and a Check that runs
-// lapdog recursively does not deadlock on its own Run's lock).
+// nested commands so a Check that runs lapdog recursively does not
+// deadlock on its own Run's lock.
 export const LOCK_ENV = "LAPDOG_LOCK";
 const LOCK_HELD_ENV = "LAPDOG_LOCK_HELD";
-const QUEUED_AT_ENV = "LAPDOG_QUEUED_AT";
 
 export function resolveLockPath(
 	cliLock?: string,
@@ -37,77 +35,76 @@ export function prepareLock(cliLock?: string): string {
 	return lockPath;
 }
 
-// POSIX single-quote escaping, for the trap wrapper below only.
-function shq(value: string): string {
-	return `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
-// Takes the Run's lock by re-execing this CLI under flock(1): flock holds
-// the file lock while the child Runs and releases it even on a crash or
-// SIGKILL, so only one Run happens at a time. Resolves (and the caller
-// proceeds without a lock) when locking is off, when this process is
-// already the re-exec'd child, or when no flock is on PATH (macOS,
-// Windows). Exits the process with the child's exit code otherwise.
-export async function lockAndReExec(options: {
-	lock?: string;
-	noLock?: boolean;
-}): Promise<void> {
-	if (options.noLock) return;
-	if (process.env[LOCK_HELD_ENV]) {
-		const queuedAt = Number(process.env[QUEUED_AT_ENV]);
-		delete process.env[QUEUED_AT_ENV];
-		if (Number.isFinite(queuedAt) && queuedAt > 0) {
-			const seconds = Math.max(0, (Date.now() - queuedAt) / 1000);
-			console.error(`Run started after queueing for ${seconds.toFixed(1)}s.`);
-		}
-		return;
-	}
+// A flock child holds the advisory lock while the CLI runs, signaled by
+// an open stdin pipe. Closing it releases the lock even if the CLI crashes.
+export async function acquireLock(
+	options: { lock?: string; noLock?: boolean },
+	signal: AbortSignal,
+	log: (line: string) => void,
+	now: () => Date,
+): Promise<(() => Promise<void>) | undefined> {
+	if (options.noLock || process.env[LOCK_HELD_ENV]) return;
 	const lockPath = prepareLock(options.lock);
-	// The probe doubles as the flock check: held lock or missing binary
-	// both show up as a nonzero/failure result.
-	const probe = probeFlock(lockPath);
-	if (probe.error) return; // no flock on PATH; Runs don't wait
-	const queuedAt = probe.status === 0 ? undefined : Date.now();
+	const probe = await spawnTracked({
+		argv: ["flock", "-n", "-E", "75", "--", lockPath, "true"],
+		signal,
+	}).result;
+	signal.throwIfAborted();
+	if ((probe.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT")
+		return;
+	if (probe.error) throw probe.error;
+	if (probe.code !== 0 && probe.code !== 75)
+		throw new Error(`cannot open lock file ${lockPath}`);
+	const queuedAt = probe.code === 75 ? now().getTime() : undefined;
 	if (queuedAt !== undefined)
-		console.error(
+		log(
 			`Another lapdog Run holds ${lockPath}. Your Run is queued and will start when the lock is available. (--no-lock skips the wait)`,
 		);
-	const bin = fileURLToPath(new URL("../../bin/lapdog.js", import.meta.url));
-	// The wrapper ignores the Run's signals before exec, and ignored
-	// dispositions survive exec, so flock outlives a forwarded signal and
-	// keeps reaping the Run; the Run's own handlers (installed fresh in the
-	// child) still receive it and honor the 130 contract.
-	const command = [
-		'trap "" INT TERM HUP',
-		`exec flock ${shq(lockPath)} ${shq(process.execPath)} ${shq(bin)}${process.argv
-			.slice(2)
-			.map((arg) => ` ${shq(arg)}`)
-			.join("")}`,
-	].join("; ");
-	const child = startLockWrapper(command, {
-		...process.env,
-		[LOCK_HELD_ENV]: "1",
-		[QUEUED_AT_ENV]: queuedAt?.toString(),
+
+	let ready: () => void = () => undefined;
+	const locked = new Promise<void>((resolve) => {
+		ready = resolve;
 	});
-	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-		process.on(signal, () => {
-			try {
-				if (child.pid) process.kill(-child.pid, signal);
-			} catch {
-				child.kill(signal); // group gone; the child may still be alive
-			}
-		});
+	const holder = spawnTracked({
+		argv: [
+			"flock",
+			"--no-fork",
+			"--",
+			lockPath,
+			"sh",
+			"-c",
+			"printf 'locked\n'; exec cat >/dev/null",
+		],
+		input: "pipe",
+		onData: (stream) => {
+			if (stream === "stdout") ready();
+		},
+	});
+	// Keep a diagnostic from the child on its result. A closed pipe can only
+	// mean the holder exited, which is also reported by result.
+	holder.child.stdin?.on("error", () => undefined);
+	const cancel = () => holder.kill();
+	signal.addEventListener("abort", cancel, { once: true });
+	if (signal.aborted) cancel();
+	const readyToRun = await Promise.race([
+		locked.then(() => true),
+		holder.result.then(() => false),
+	]);
+	signal.removeEventListener("abort", cancel);
+	signal.throwIfAborted();
+	if (!readyToRun) {
+		const { error } = await holder.result;
+		throw error ?? new Error(`cannot acquire lock file ${lockPath}`);
 	}
-	// Normal path: the Run finishes, close gives its exit code, and this
-	// process exits with it. Spawn failure (sh missing between probe and
-	// exec): resolve and let the caller Run unlocked.
-	await new Promise<void>((resolve) => {
-		child.once("error", () => {
-			child.removeAllListeners("close");
-			resolve();
-		});
-		child.once("close", (code, signal) =>
-			process.exit(signal ? 130 : (code ?? 1)),
-		);
-	});
+
+	process.env[LOCK_HELD_ENV] = "1";
+	if (queuedAt !== undefined) {
+		const seconds = Math.max(0, (now().getTime() - queuedAt) / 1000);
+		log(`Run started after queueing for ${seconds.toFixed(1)}s.`);
+	}
+	return async () => {
+		delete process.env[LOCK_HELD_ENV];
+		holder.child.stdin?.end();
+		await holder.result;
+	};
 }

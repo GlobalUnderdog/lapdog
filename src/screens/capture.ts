@@ -5,9 +5,7 @@ import type { Browser } from "playwright";
 import sirv from "sirv";
 import { z } from "zod";
 
-import { addDetachedWorktree, checkoutDetached } from "../lib/clis/git.js";
-
-import { runStorybookCommand } from "../lib/clis/process.js";
+import type { CommandPorts } from "../lib/ports.js";
 export type StorybookOptions = {
 	config: string;
 	output: string;
@@ -33,15 +31,17 @@ export async function buildStorybook(
 	sha: string,
 	options: StorybookOptions,
 	log: (message: string) => void,
+	ports: CommandPorts,
 ) {
 	await mkdir(dir, { recursive: true });
 	const hasWorktree = await readFile(join(dir, ".git"), "utf8").catch(() => "");
 	if (hasWorktree) {
-		await checkoutDetached(dir, sha);
+		await ports.git.checkoutDetached(dir, sha);
 	} else {
-		await addDetachedWorktree(repo, dir, sha);
+		await ports.git.addDetachedWorktree(repo, dir, sha);
 	}
 
+	ports.signal.throwIfAborted();
 	const output = join(dir, options.output);
 	const buildMarker = join(output, ".visual-diff-sha");
 	if ((await readFile(buildMarker, "utf8").catch(() => "")) === sha) {
@@ -50,10 +50,10 @@ export async function buildStorybook(
 
 	if (options.installCommand) {
 		log("installing dependencies");
-		await runStorybookCommand(options.installCommand, dir);
+		await ports.runStorybookCommand(options.installCommand, dir);
 	}
 	log("building Storybook");
-	await runStorybookCommand(options.buildCommand, dir);
+	await ports.runStorybookCommand(options.buildCommand, dir);
 	await readFile(join(output, "index.json"));
 	await writeFile(buildMarker, sha);
 	return output;

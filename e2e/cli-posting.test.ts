@@ -111,10 +111,7 @@ describe("lapdog CLI contract: status posting and git env", () => {
 		);
 		const result = runChecks(repo, [], { SLUG_LOG: slugLog, SLUG_FAIL: "1" });
 		expect(result.status).toBe(1);
-		// Today's failure shape: the posting error names the context and the fix.
-		expect(result.stderr).toContain(
-			"error: failed to post Commit Status lapdog/unit to GitHub; run gh auth login, then lapdog checks",
-		);
+		expect(result.stderr).toContain("error: no origin remote configured");
 		// The failed lookup is cached like a successful one: one invocation
 		// across every post.
 		expect(
@@ -177,7 +174,7 @@ describe("lapdog CLI contract: status posting and git env", () => {
 		});
 		expect(result.status).toBe(1);
 		expect(result.stdout).toContain(
-			`posted 1 Commit Status to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
+			`posted 1 Commit Status to example/lapdog-test ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
 		expect(result.stderr).toContain(
 			"error: failed to post Commit Status lapdog/b to GitHub; run gh auth login, then lapdog checks",

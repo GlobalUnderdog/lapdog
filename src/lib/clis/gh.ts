@@ -1,10 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
+import type { GitHubRepo } from "../../core/ports.js";
 import { DEFAULT_STATUS_URL } from "../../core/status.js";
 import { command, commandStderr } from "./process.js";
-
-export type GitHubRepo = { owner: string; name: string };
 
 export async function checkAuth(): Promise<void> {
 	await command(["gh", "auth", "token"]);
@@ -49,18 +47,17 @@ export async function createCommitStatus(
 	);
 }
 
-const gh = (args: string[]) =>
-	execFileSync("gh", args, {
-		encoding: "utf8",
-		maxBuffer: 16 * 1024 * 1024,
-	}).trim();
+async function gh(args: string[]) {
+	const { stdout } = await command(["gh", ...args], process.cwd(), 10_000);
+	return stdout.trim();
+}
 
 /** The open PR whose head is `branch`, if any. */
-export function findPullRequest(
+export async function findPullRequest(
 	repo: GitHubRepo,
 	branch: string,
-): number | undefined {
-	const out = gh([
+): Promise<number | undefined> {
+	const out = await gh([
 		"api",
 		`repos/${repo.owner}/${repo.name}/pulls?head=${repo.owner}:${branch}&state=open`,
 		"--jq",
@@ -81,7 +78,7 @@ export async function uploadPngAttachments(
 			throw new Error(`Image exceeds GitHub's 10 MB attachment limit: ${file}`);
 	}
 
-	const repositoryId = gh([
+	const repositoryId = await gh([
 		"api",
 		`repos/${repo.owner}/${repo.name}`,
 		"--jq",
@@ -128,44 +125,43 @@ export async function uploadPngAttachments(
 	return urls;
 }
 
-function listMarkerCommentIds(
+async function listMarkerCommentIds(
 	repo: GitHubRepo,
 	pr: number,
 	marker: string,
-): string[] {
+): Promise<string[]> {
 	const base = `repos/${repo.owner}/${repo.name}`;
-	return gh([
+	const ids = await gh([
 		"api",
 		"--paginate",
 		`${base}/issues/${pr}/comments`,
 		"--jq",
 		`.[] | select(.body | contains(${JSON.stringify(marker)})) | .id`,
-	])
-		.split("\n")
-		.filter(Boolean);
+	]);
+	return ids.split("\n").filter(Boolean);
 }
 
 /** Deletes all PR comments carrying `marker`. */
-export function deleteMarkerComments(
+export async function deleteMarkerComments(
 	repo: GitHubRepo,
 	pr: number,
 	marker: string,
-): void {
+): Promise<void> {
 	const base = `repos/${repo.owner}/${repo.name}`;
-	for (const id of listMarkerCommentIds(repo, pr, marker)) {
-		gh(["api", "-X", "DELETE", `${base}/issues/comments/${id}`]);
+	for (const id of await listMarkerCommentIds(repo, pr, marker)) {
+		await gh(["api", "-X", "DELETE", `${base}/issues/comments/${id}`]);
 	}
 }
 
 /** Edits the PR comment that carries the marker, or creates it. */
-export function upsertComment(
+export async function upsertComment(
 	repo: GitHubRepo,
 	pr: number,
 	body: string,
 	marker: string,
-): string {
+): Promise<string> {
 	const base = `repos/${repo.owner}/${repo.name}`;
-	const existing = listMarkerCommentIds(repo, pr, marker)[0];
+	const existing = (await listMarkerCommentIds(repo, pr, marker))[0];
 	if (existing) {
 		return gh([
 			"api",
@@ -178,7 +174,7 @@ export function upsertComment(
 			".html_url",
 		]);
 	}
-	const createdUrl = gh([
+	const createdUrl = await gh([
 		"api",
 		"-X",
 		"POST",
@@ -190,14 +186,14 @@ export function upsertComment(
 	]);
 	// If checks and screens raced and both created a comment, keep the oldest
 	// and delete the newer duplicate(s).
-	const after = listMarkerCommentIds(repo, pr, marker).sort(
+	const after = (await listMarkerCommentIds(repo, pr, marker)).sort(
 		(a, b) => Number(a) - Number(b),
 	);
 	if (after.length > 1) {
 		const [keeper, ...duplicates] = after;
 		for (const dup of duplicates) {
 			try {
-				gh(["api", "-X", "DELETE", `${base}/issues/comments/${dup}`]);
+				await gh(["api", "-X", "DELETE", `${base}/issues/comments/${dup}`]);
 			} catch {
 				/* another concurrent process may have deleted it */
 			}

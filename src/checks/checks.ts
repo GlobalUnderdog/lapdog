@@ -1,12 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import process from "node:process";
-import type { Ports } from "../core/ports.js";
 import type { StoredCheck } from "../core/store.js";
 import type { Check } from "../lib/check-config.js";
-import { extractTree } from "../lib/clis/git.js";
-import { startCheck } from "../lib/clis/process.js";
+import type { CommandPorts } from "../lib/ports.js";
 
 export type PostedResult = {
 	check: Check;
@@ -34,51 +29,6 @@ export function isPosted(result: Result): result is PostedResult {
 	return result.status !== "reused";
 }
 
-// Checks currently running, so a SIGINT/SIGTERM handler can stop them
-// before posting interrupted statuses and exiting.
-type CheckProcess = ReturnType<typeof startCheck>;
-
-const running = new Set<CheckProcess>();
-const KILL_GRACE_MS = 100;
-
-export function killRunningChecks(): void {
-	for (const child of running) signalCheck(child, "SIGKILL");
-}
-
-function signalCheck(child: CheckProcess, signal: NodeJS.Signals): void {
-	try {
-		if (child.pid) process.kill(-child.pid, signal);
-	} catch {
-		/* already exited */
-	}
-}
-
-// Stops every running Check and resolves only once they are all gone:
-// SIGTERM to each process group, SIGKILL to whatever survives the grace
-// period (a Check may ignore SIGTERM), then wait for every exit.
-export async function terminateRunningChecks(): Promise<void> {
-	const children = [...running];
-	const exited = new Set<CheckProcess>();
-	const closes = children.map(
-		(child) =>
-			new Promise<void>((resolve) => {
-				child.on("close", () => {
-					exited.add(child);
-					resolve();
-				});
-			}),
-	);
-	for (const child of children) signalCheck(child, "SIGTERM");
-	await Promise.race([
-		Promise.all(closes),
-		new Promise((resolve) => setTimeout(resolve, KILL_GRACE_MS)),
-	]);
-	for (const child of children) {
-		if (!exited.has(child)) signalCheck(child, "SIGKILL");
-	}
-	await Promise.all(closes);
-}
-
 // Runs a Check's command. Every Check gets LAPDOG_ROOT, the worktree's
 // root. A Check with `copy` runs in a fresh temp directory holding only
 // that folder at `sha`; the copy is deleted when the Check passes and kept,
@@ -86,22 +36,24 @@ export async function terminateRunningChecks(): Promise<void> {
 export async function runCheck(
 	check: Check,
 	root: string,
-	ports: Ports,
+	ports: CommandPorts,
 	sha = "HEAD",
 	signal?: AbortSignal,
 ): Promise<PostedResult> {
 	const start = ports.now().getTime();
 	const duration = () =>
 		Math.max(1, Math.round((ports.now().getTime() - start) / 1000));
-	console.error(`running ${check.name}…`);
+	ports.log(`running ${check.name}…`);
 	let cwd = root;
 	let copyDir: string | undefined;
 	if (check.copy !== undefined) {
-		copyDir = await mkdtemp(join(tmpdir(), `lapdog-${check.name}-`));
+		copyDir = await ports.files.mkdtemp(
+			join(ports.platform.tmpdir(), `lapdog-${check.name}-`),
+		);
 		try {
-			await extractTree(root, sha, check.copy, copyDir);
+			await ports.git.extractTree(root, sha, check.copy, copyDir, signal);
 		} catch (error) {
-			await rm(copyDir, { recursive: true, force: true });
+			await ports.files.rm(copyDir, { recursive: true, force: true });
 			return {
 				check,
 				status: "failed",
@@ -112,15 +64,15 @@ export async function runCheck(
 			};
 		}
 		if (signal?.aborted) {
-			await rm(copyDir, { recursive: true, force: true });
+			await ports.files.rm(copyDir, { recursive: true, force: true });
 			signal.throwIfAborted();
 		}
 		cwd = copyDir;
 	}
-	const result = await spawnCheck(check, cwd, root, duration);
+	const result = await spawnCheck(check, cwd, root, duration, ports, signal);
 	if (copyDir !== undefined) {
 		if (result.status === "passed") {
-			await rm(copyDir, { recursive: true, force: true });
+			await ports.files.rm(copyDir, { recursive: true, force: true });
 		} else {
 			const log = result.log ?? "";
 			result.log = `${log}${log === "" || log.endsWith("\n") ? "" : "\n"}lapdog: copy of ${check.copy} kept in ${copyDir}\n`;
@@ -129,67 +81,37 @@ export async function runCheck(
 	return result;
 }
 
-function spawnCheck(
+async function spawnCheck(
 	check: Check,
 	cwd: string,
 	root: string,
 	duration: () => number,
+	ports: CommandPorts,
+	signal?: AbortSignal,
 ): Promise<PostedResult> {
 	if (check.command === undefined) {
-		return Promise.resolve({
+		return {
 			check,
 			status: "failed",
 			duration: duration(),
 			code: 1,
 			timedOut: false,
 			log: `lapdog: Check "${check.name}" has no shell command\n`,
-		});
-	}
-	const command = check.command;
-	return new Promise((resolve) => {
-		const child = startCheck(command, cwd, root);
-		if (child.pid) running.add(child);
-		let output = "";
-		let settled = false;
-		let timedOut = false;
-		child.stdout?.on("data", (data: Buffer) => {
-			output += data.toString();
-		});
-		child.stderr?.on("data", (data: Buffer) => {
-			output += data.toString();
-		});
-		const finish = (timedOut: boolean, code: number) => {
-			if (settled) return;
-			settled = true;
-			resolve({
-				check,
-				status: timedOut || code !== 0 ? "failed" : "passed",
-				duration: duration(),
-				code: timedOut ? undefined : code,
-				timedOut,
-				log: output,
-			});
 		};
-		const timer = setTimeout(() => {
-			timedOut = true;
-			try {
-				if (child.pid) process.kill(-child.pid, "SIGTERM");
-			} catch {
-				/* already exited */
-			}
-			setTimeout(() => {
-				try {
-					if (child.pid) process.kill(-child.pid, "SIGKILL");
-				} catch {
-					/* already exited */
-				}
-				finish(true, 1);
-			}, 100);
-		}, check.timeout * 1000);
-		child.on("close", (code) => {
-			running.delete(child);
-			clearTimeout(timer);
-			finish(timedOut, code ?? 1);
-		});
-	});
+	}
+	const { code, timedOut, log } = await ports.runShellCheck(
+		check.command,
+		cwd,
+		root,
+		check.timeout * 1000,
+		signal,
+	);
+	return {
+		check,
+		status: timedOut || code !== 0 ? "failed" : "passed",
+		duration: duration(),
+		code: timedOut ? undefined : code,
+		timedOut,
+		log,
+	};
 }

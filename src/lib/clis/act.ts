@@ -1,9 +1,8 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { extractTree } from "./git.js";
-import { command } from "./process.js";
+import { command, safeEnv, spawnTracked } from "./process.js";
 
 export const MIN_ACT_VERSION = "0.2.99";
 
@@ -114,6 +113,7 @@ export async function prepareNeutralCopy(options: {
 	repoName: string;
 	workflowRelPath: string;
 	trimmedWorkflowYaml: string;
+	signal?: AbortSignal;
 }): Promise<string> {
 	const baseDir = process.env.LAPDOG_ACT_TMPDIR ?? "/tmp/lapdog";
 	const safeRepo = options.repoName.replace(/[^A-Za-z0-9._-]/g, "_");
@@ -121,7 +121,7 @@ export async function prepareNeutralCopy(options: {
 	await rm(copyDir, { recursive: true, force: true });
 	await mkdir(copyDir, { recursive: true });
 	try {
-		await extractTree(options.root, options.sha, ".", copyDir);
+		await extractTree(options.root, options.sha, ".", copyDir, options.signal);
 		const targetWorkflow = join(copyDir, options.workflowRelPath);
 		await mkdir(dirname(targetWorkflow), { recursive: true });
 		await writeFile(targetWorkflow, options.trimmedWorkflowYaml, "utf8");
@@ -134,45 +134,6 @@ export async function prepareNeutralCopy(options: {
 
 export async function removeNeutralCopy(copyDir: string): Promise<void> {
 	await rm(copyDir, { recursive: true, force: true });
-}
-
-const runningAct = new Set<ChildProcess>();
-const KILL_GRACE_MS = 100;
-
-function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-	try {
-		if (child.pid) process.kill(-child.pid, signal);
-	} catch {
-		/* already exited */
-	}
-}
-
-export function killRunningAct(): void {
-	for (const child of runningAct) signalProcessGroup(child, "SIGKILL");
-}
-
-export async function terminateRunningAct(): Promise<void> {
-	const children = [...runningAct];
-	if (children.length === 0) return;
-	const exited = new Set<ChildProcess>();
-	const closes = children.map(
-		(child) =>
-			new Promise<void>((resolve) => {
-				child.once("close", () => {
-					exited.add(child);
-					resolve();
-				});
-			}),
-	);
-	for (const child of children) signalProcessGroup(child, "SIGTERM");
-	await Promise.race([
-		Promise.all(closes),
-		new Promise((resolve) => setTimeout(resolve, KILL_GRACE_MS)),
-	]);
-	for (const child of children) {
-		if (!exited.has(child)) signalProcessGroup(child, "SIGKILL");
-	}
-	await Promise.all(closes);
 }
 
 export type RunActOptions = {
@@ -207,70 +168,28 @@ function createLineSplitter(onLine: (line: string) => void) {
 	};
 }
 
-export function runActProcess(options: RunActOptions): Promise<RunActResult> {
-	return new Promise((resolve) => {
-		const env: NodeJS.ProcessEnv = {
-			...process.env,
-			GIT_TERMINAL_PROMPT: "0",
-			GIT_ASKPASS: "",
-		};
-		delete env.GITHUB_TOKEN;
-		const child = spawn("act", options.args, {
-			cwd: options.cwd,
-			env,
-			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
-		});
-		if (child.pid) runningAct.add(child);
-
-		let settled = false;
-		let timedOut = false;
-		let aborted = false;
-
-		const stdoutSplitter = createLineSplitter(options.onLine);
-		const stderrSplitter = createLineSplitter(options.onLine);
-		child.stdout?.on("data", (data: Buffer) =>
-			stdoutSplitter.push(data.toString("utf8")),
-		);
-		child.stderr?.on("data", (data: Buffer) =>
-			stderrSplitter.push(data.toString("utf8")),
-		);
-
-		const finish = (code: number) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			options.signal?.removeEventListener("abort", onAbort);
-			runningAct.delete(child);
-			stdoutSplitter.flush();
-			stderrSplitter.flush();
-			resolve({ code, timedOut, aborted });
-		};
-
-		const killGroup = () => {
-			signalProcessGroup(child, "SIGTERM");
-			setTimeout(() => {
-				if (!settled) signalProcessGroup(child, "SIGKILL");
-			}, KILL_GRACE_MS).unref();
-		};
-
-		const onAbort = () => {
-			aborted = true;
-			killGroup();
-		};
-
-		if (options.signal?.aborted) {
-			onAbort();
-		} else {
-			options.signal?.addEventListener("abort", onAbort, { once: true });
-		}
-
-		const timer = setTimeout(() => {
-			timedOut = true;
-			killGroup();
-		}, options.timeoutMs);
-
-		child.on("error", () => finish(1));
-		child.on("close", (code) => finish(code ?? 1));
-	});
+export async function runActProcess(
+	options: RunActOptions,
+): Promise<RunActResult> {
+	const env = safeEnv();
+	delete env.GITHUB_TOKEN;
+	const splitters = {
+		stdout: createLineSplitter(options.onLine),
+		stderr: createLineSplitter(options.onLine),
+	};
+	const result = await spawnTracked({
+		argv: ["act", ...options.args],
+		cwd: options.cwd,
+		env,
+		timeout: options.timeoutMs,
+		signal: options.signal,
+		onData: (stream, data) => splitters[stream].push(data.toString("utf8")),
+	}).result;
+	splitters.stdout.flush();
+	splitters.stderr.flush();
+	return {
+		code: result.code ?? 1,
+		timedOut: result.timedOut,
+		aborted: result.aborted,
+	};
 }

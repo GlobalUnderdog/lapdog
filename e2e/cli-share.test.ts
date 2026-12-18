@@ -52,8 +52,7 @@ describe("lapdog CLI contract: share and cloud uploads", () => {
 							? []
 							: ["lint", "unit"].map((name) => ({
 									name,
-									state: "success",
-									description: "passed in 8s",
+									outcome: { status: "passed", durationMs: 8000 },
 									createdAt: "2026-12-01T00:00:00.000Z",
 									uploader: "sam",
 									log: { status: "missing" },

@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { invoke } from "../lib/invoke.js";
 
 export function configureInit(command: Command): void {
 	command
@@ -17,13 +18,10 @@ Examples:
   lapdog init
   lapdog init --install-skill`,
 		)
-		.action(async (options: { installSkill?: boolean }) => {
-			const { init } = await import("./init.js");
-			try {
-				await init({ installSkill: options.installSkill === true });
-			} catch (error) {
-				console.error(error instanceof Error ? error.message : String(error));
-				process.exitCode = 1;
-			}
-		});
+		.action((options: { installSkill?: boolean }) =>
+			invoke(async (ports) => {
+				const { init } = await import("./init.js");
+				await init({ installSkill: options.installSkill === true }, ports);
+			}),
+		);
 }

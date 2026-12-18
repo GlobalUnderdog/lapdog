@@ -1,11 +1,4 @@
-import process from "node:process";
-import type { Ports } from "../core/ports.js";
-import {
-	fetchSession,
-	pollDeviceToken,
-	requestDeviceCode,
-} from "../lib/auth-client.js";
-import { resolveApiUrl, resolveToken, saveToken } from "../lib/auth-store.js";
+import type { CommandPorts } from "../lib/ports.js";
 
 export interface AuthCommandOptions {
 	apiUrl?: string;
@@ -22,69 +15,70 @@ function formatUser(user: {
 
 export async function runAuthLogin(
 	options: AuthCommandOptions,
-	ports: Ports,
-): Promise<void> {
-	const apiUrl = resolveApiUrl(options.apiUrl);
+	ports: CommandPorts,
+) {
+	const { auth, print, signal } = ports;
+	const apiUrl = auth.resolveApiUrl(options.apiUrl);
+	const fetchImpl: typeof fetch = (input, init) =>
+		auth.fetch(input, { ...init, signal });
+	const device = await auth.requestDeviceCode(apiUrl, fetchImpl);
+	const url = device.verification_uri_complete ?? device.verification_uri;
 
-	try {
-		const device = await requestDeviceCode(apiUrl);
-		const url = device.verification_uri_complete ?? device.verification_uri;
+	print(`Open this URL in your browser to sign in:\n  ${url}`);
+	print(`User code: ${device.user_code}`);
+	print("Waiting for authorization...");
 
-		console.log(`Open this URL in your browser to sign in:\n  ${url}`);
-		console.log(`User code: ${device.user_code}`);
-		console.log("Waiting for authorization...");
+	const { accessToken } = await auth.pollDeviceToken({
+		apiUrl,
+		deviceCode: device.device_code,
+		now: () => ports.now().getTime(),
+		intervalSeconds: device.interval,
+		expiresInSeconds: device.expires_in,
+		fetchImpl,
+		sleep: (ms) => auth.sleep(ms, signal),
+	});
 
-		const { accessToken } = await pollDeviceToken({
-			apiUrl,
-			deviceCode: device.device_code,
-			now: () => ports.now().getTime(),
-			intervalSeconds: device.interval,
-			expiresInSeconds: device.expires_in,
-		});
+	signal.throwIfAborted();
+	await auth.saveToken(apiUrl, accessToken);
 
-		await saveToken(apiUrl, accessToken);
-
-		const session = await fetchSession(apiUrl, accessToken).catch(() => null);
-		if (session) {
-			console.log(`Authenticated as ${formatUser(session.user)}.`);
-		} else {
-			console.log("Authenticated.");
-		}
-	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		process.exitCode = 1;
-	}
+	const session = await auth
+		.fetchSession(apiUrl, accessToken, fetchImpl)
+		.catch(() => null);
+	signal.throwIfAborted();
+	print(
+		session
+			? `Authenticated as ${formatUser(session.user)}.`
+			: "Authenticated.",
+	);
 }
 
 export async function runAuthStatus(
 	options: AuthCommandOptions,
-	_ports: Ports,
-): Promise<void> {
-	const apiUrl = resolveApiUrl(options.apiUrl);
-
-	try {
-		const resolved = await resolveToken(apiUrl);
-		if (!resolved) {
-			console.log("Not authenticated. Run `lapdog auth login` to sign in.");
-			process.exitCode = 1;
-			return;
-		}
-
-		const session = await fetchSession(apiUrl, resolved.token);
-		if (!session) {
-			console.log(
-				"Not authenticated (stored token is invalid or expired). Run `lapdog auth login` to sign in again.",
-			);
-			process.exitCode = 1;
-			return;
-		}
-
-		const sourceLabel = resolved.source === "env" ? " via LAPDOG_TOKEN" : "";
-		console.log(
-			`Authenticated as ${formatUser(session.user)} (${apiUrl}${sourceLabel}).`,
-		);
-	} catch (error) {
-		console.error(error instanceof Error ? error.message : String(error));
-		process.exitCode = 1;
+	ports: CommandPorts,
+) {
+	const { auth, print, signal } = ports;
+	const apiUrl = auth.resolveApiUrl(options.apiUrl);
+	const resolved = await auth.resolveToken(apiUrl);
+	signal.throwIfAborted();
+	if (!resolved) {
+		print("Not authenticated. Run `lapdog auth login` to sign in.");
+		return 1;
 	}
+
+	const session = await auth.fetchSession(
+		apiUrl,
+		resolved.token,
+		(input, init) => auth.fetch(input, { ...init, signal }),
+	);
+	if (!session) {
+		print(
+			"Not authenticated (stored token is invalid or expired). Run `lapdog auth login` to sign in again.",
+		);
+		return 1;
+	}
+
+	const sourceLabel = resolved.source === "env" ? " via LAPDOG_TOKEN" : "";
+	print(
+		`Authenticated as ${formatUser(session.user)} (${apiUrl}${sourceLabel}).`,
+	);
 }

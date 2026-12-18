@@ -1,37 +1,17 @@
 import { type Command, InvalidArgumentError } from "commander";
 import { CHECK_NAME_PATTERN } from "../cloud/contract.js";
-import type { RunPorts } from "../core/ports.js";
+import { UsageError } from "../core/command.js";
 import { errorMessage } from "../lib/clis/process.js";
+import { invoke } from "../lib/invoke.js";
 import { runPorts } from "../lib/ports.js";
 import { defaultName } from "./outcome.js";
 import { type Options, run } from "./run.js";
-import type { RunRecord } from "./store.js";
 
-async function invoke(action: (ports: RunPorts) => Promise<RunRecord>) {
-	const controller = new AbortController();
-	function interrupt() {
-		controller.abort();
-	}
-	process.on("SIGINT", interrupt);
-	process.on("SIGTERM", interrupt);
-	try {
-		const result = await action(await runPorts(controller.signal));
-		process.exitCode = result.exitCode ?? 124;
-	} catch (error) {
-		if (!controller.signal.aborted) {
-			console.error(
-				"error:",
-				(error as NodeJS.ErrnoException)?.code === "ENOENT" &&
-					(error as NodeJS.ErrnoException).path === "gh"
-					? "install the GitHub CLI (gh) to use --status"
-					: errorMessage(error),
-			);
-		}
-		process.exitCode = controller.signal.aborted ? 130 : 2;
-	} finally {
-		process.off("SIGINT", interrupt);
-		process.off("SIGTERM", interrupt);
-	}
+function runError(error: unknown) {
+	const spawn = error as NodeJS.ErrnoException;
+	return spawn?.code === "ENOENT" && spawn.path === "gh"
+		? "error: install the GitHub CLI (gh) to use --status"
+		: `error: ${errorMessage(error)}`;
 }
 
 export function configureRun(command: Command) {
@@ -60,16 +40,20 @@ export function configureRun(command: Command) {
 					upload: boolean;
 				},
 			) =>
-				invoke((ports) => {
-					if (!options.name && argv.length === 0)
-						throw new Error("--name is required without a command");
-					const name = options.name ?? defaultName(argv);
-					if (!CHECK_NAME_PATTERN.test(name))
-						throw new Error("invalid run name");
-					return run(ports, name, argv, {
-						...options,
-						noUpload: !options.upload,
-					});
-				}),
+				invoke(
+					async (ports) => {
+						if (!options.name && argv.length === 0)
+							throw new UsageError("--name is required without a command");
+						const name = options.name ?? defaultName(argv);
+						if (!CHECK_NAME_PATTERN.test(name))
+							throw new UsageError("invalid run name");
+						const result = await run(await runPorts(ports), name, argv, {
+							...options,
+							noUpload: !options.upload,
+						});
+						return result.exitCode ?? 124;
+					},
+					{ graceful: true, error: runError },
+				),
 		);
 }

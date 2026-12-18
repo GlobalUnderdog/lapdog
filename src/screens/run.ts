@@ -1,45 +1,23 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { arch, homedir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Ports } from "../core/ports.js";
-import { createCLIStore } from "../lib/cli-store.js";
-import { findPullRequest } from "../lib/clis/gh.js";
-import * as git from "../lib/clis/git.js";
-import { runNodeCli } from "../lib/clis/process.js";
-import { postPrComment } from "../lib/pr-comment.js";
+import type { RepoContext } from "../core/ports.js";
+import type { CommandPorts } from "../lib/ports.js";
+import { repoSlug } from "../lib/repo-context.js";
 import {
 	buildStorybook,
 	captureStories,
 	manifestSchema,
 	renderSentinel,
+	type StorybookOptions,
 } from "./capture.js";
 import { compareStories, type StoryResult } from "./compare.js";
 import { touchesUi } from "./paths.js";
-import { parseGitHubRemote, publishReport } from "./publish.js";
+import { publishReport } from "./publish.js";
 import { buildReport } from "./report.js";
-
-const started = performance.now();
-const log = (message: string) =>
-	console.error(
-		`[${((performance.now() - started) / 1000).toFixed(1)}s] ${message}`,
-	);
 
 const hash = (input: string | Buffer) =>
 	createHash("sha256").update(input).digest("hex").slice(0, 12);
-
-async function lock(cache: string) {
-	const file = join(cache, "lock");
-	try {
-		await writeFile(file, String(process.pid), { flag: "wx" });
-	} catch (error) {
-		if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
-			throw error;
-		throw new Error(`another visual diff may be running (lock: ${file})`);
-	}
-	return () => rm(file, { force: true });
-}
 
 function repositoryPath(path: string): string {
 	const relative = posix
@@ -75,8 +53,10 @@ export type Options = {
 	out?: string;
 };
 
-export async function runScreens(options: Options, _ports: Ports) {
-	const { chromium } = await import("playwright");
+export async function runScreens(options: Options, ports: CommandPorts) {
+	const log = ports.timestampedLog(ports.monotonicTime());
+	const { mkdir, writeFile } = ports.files;
+	const { git, signal } = ports;
 
 	if (options.installBrowser || options.withDeps) {
 		const cli = fileURLToPath(
@@ -88,10 +68,7 @@ export async function runScreens(options: Options, _ports: Ports) {
 			...(options.withDeps ? ["--with-deps"] : []),
 			"chromium",
 		];
-		const result = runNodeCli(args);
-		if (result.error) throw result.error;
-		process.exitCode = result.status ?? 1;
-		return;
+		return ports.runNodeCli(args);
 	}
 
 	const storybook = {
@@ -104,38 +81,14 @@ export async function runScreens(options: Options, _ports: Ports) {
 	const watch = options.watch.map(
 		(path) => repositoryPath(path) + (path.endsWith("/") ? "/" : ""),
 	);
-	const repo = await git.repositoryRoot(process.cwd());
-	if (!(options.base || options.dryRun))
-		await git.fetchOriginBranch(repo, "main");
-	const head = await git.resolveCommit(repo, options.head);
-	const base = options.base
-		? await git.resolveCommit(repo, options.base)
-		: await git.mergeBase(repo, "origin/main", head);
+	const { context, base, head } = await resolveComparison(options, ports);
+	const { root: repo, branch, repo: github } = context;
 	log(`base ${base.slice(0, 7)} → head ${head.slice(0, 7)}`);
-
-	const github = options.dryRun
-		? undefined
-		: parseGitHubRemote(await git.originRemoteUrl(repo));
-	let branch = "";
-	let pr: number | undefined;
-	if (github) {
-		branch = await git.headBranch(repo);
-		await git.fetchOriginBranch(repo, branch);
-		const pushed = await git.remoteTrackingCommit(repo, branch);
-		if (pushed !== head)
-			throw new Error(
-				`push ${branch} first so origin matches ${head.slice(0, 7)}`,
-			);
-		pr = options.pr ? Number(options.pr) : findPullRequest(github, branch);
-		if (!(pr && Number.isSafeInteger(pr)) || pr < 1)
-			throw new Error(
-				`no valid PR number for ${branch}; open one or pass --pr`,
-			);
-	}
+	const pr = await resolvePullRequest(options.pr, context, head, ports);
 
 	const commonDir = resolve(repo, await git.commonDir(repo));
 	const cache = join(
-		homedir(),
+		ports.platform.homedir(),
 		".cache",
 		"visual-diff",
 		hash(commonDir),
@@ -144,111 +97,24 @@ export async function runScreens(options: Options, _ports: Ports) {
 	const outDir =
 		options.out ??
 		join(cache, "out", `${head.slice(0, 7)}-${base.slice(0, 7)}`);
-	const changed = await git.diffPaths(repo, base, head);
-	let results: StoryResult[] = [];
-	let note: string | undefined;
-	if (touchesUi(changed, watch)) {
-		const [baseHasStories, headHasStories] = await Promise.all([
-			git.hasTrackedPath(repo, base, storybook.config),
-			git.hasTrackedPath(repo, head, storybook.config),
-		]);
-		if (!baseHasStories)
-			note =
-				"The base commit has no Storybook. Existing head stories are shown as added.";
-		if (!headHasStories)
-			note =
-				"The head commit has no Storybook. Existing base stories are shown as removed.";
-		if (!(baseHasStories || headHasStories))
-			note = "Neither commit has a Storybook at the configured path.";
+	const comparison = {
+		repo,
+		storybook,
+		watch,
+		cache,
+		outDir,
+		base,
+		head,
+		useCache: options.cache,
+	};
+	const { results, note } = await captureComparison(comparison, ports, log);
 
-		if (baseHasStories || headHasStories) {
-			await mkdir(cache, { recursive: true });
-			const unlock = await lock(cache);
-			try {
-				const browser = await chromium.launch();
-				try {
-					const captureCode = await readFile(
-						new URL("./capture.js", import.meta.url),
-						"utf8",
-					);
-					const key = hash(
-						[
-							captureCode,
-							browser.version(),
-							chromium.executablePath(),
-							process.platform,
-							arch(),
-						].join("\n"),
-					);
-					const sentinel = await renderSentinel(browser);
-					const sentinelFile = join(cache, `sentinel-${key}.png`);
-					const previous = await readFile(sentinelFile).catch(() => undefined);
-					const captures = join(cache, "stories", key);
-					if (previous && !previous.equals(sentinel)) {
-						await rm(captures, { recursive: true, force: true });
-					}
-					await writeFile(sentinelFile, sentinel);
-
-					const capture = async (
-						side: "base" | "head",
-						sha: string,
-						present: boolean,
-					) => {
-						const dir = join(captures, sha);
-						if (!present) return { manifest: [], dir };
-						const manifestFile = join(dir, "manifest.json");
-						const cached =
-							options.cache &&
-							(await readFile(manifestFile, "utf8").catch(() => undefined));
-						if (cached) {
-							log(`${side}: cached capture`);
-							return {
-								manifest: manifestSchema.parse(JSON.parse(cached)),
-								dir,
-							};
-						}
-						const build = await buildStorybook(
-							repo,
-							join(cache, "worktrees", side),
-							sha,
-							storybook,
-							(message) => log(`${side}: ${message}`),
-						);
-						await rm(manifestFile, { force: true });
-						const manifest = await captureStories(
-							browser,
-							build,
-							dir,
-							storybook.selector,
-						);
-						log(`${side}: captured ${manifest.length} stories`);
-						return { manifest, dir };
-					};
-					// Keep the browser and cache lock until both captures finish, even on failure.
-					const [before, after] = await Promise.allSettled([
-						capture("base", base, baseHasStories),
-						capture("head", head, headHasStories),
-					]);
-					if (before.status === "rejected") throw before.reason;
-					if (after.status === "rejected") throw after.reason;
-					await mkdir(outDir, { recursive: true });
-					results = await compareStories(before.value, after.value, outDir);
-					log(`${results.length} changed stories`);
-				} finally {
-					await browser.close();
-				}
-			} finally {
-				await unlock();
-			}
-		}
-	} else {
-		note = "Skipped capture because no watched files changed.";
-	}
-
-	const store = await createCLIStore({ cwd: repo });
-	if (github && pr) await publishReport(github, pr, { results, outDir });
+	signal.throwIfAborted();
+	const store = await ports.createCLIStore({ cwd: repo, context });
+	if (github && pr)
+		await publishReport(github, pr, { results, outDir }, ports.gh);
 	await store.writeScreens({
-		repo: github ? `${github.owner}/${github.name}` : undefined,
+		repo: github ? repoSlug(github) : undefined,
 		branch: branch || undefined,
 		baseSha: base,
 		headSha: head,
@@ -269,11 +135,198 @@ export async function runScreens(options: Options, _ports: Ports) {
 		return;
 	}
 
-	const comment = await postPrComment(
-		`${github.owner}/${github.name}`,
-		branch,
-		head,
-		{ pr, store },
-	);
+	signal.throwIfAborted();
+	const comment = await ports.postPrComment(repoSlug(github), branch, head, {
+		pr,
+		store,
+	});
 	if (comment) log(`comment: ${comment.url}`);
+}
+
+async function resolveComparison(options: Options, ports: CommandPorts) {
+	const { git, signal } = ports;
+	const context = await ports.repoContext({
+		github: !options.dryRun,
+		defaultBranch: !options.base,
+		offline: options.dryRun,
+	});
+	const { root: repo, defaultBranch } = context;
+	signal.throwIfAborted();
+	if (defaultBranch && !options.dryRun)
+		await git.fetchOriginBranch(repo, defaultBranch);
+	const head =
+		options.head === "HEAD"
+			? context.head
+			: await git.resolveCommit(repo, options.head);
+	const base = options.base
+		? await git.resolveCommit(repo, options.base)
+		: await git.mergeBase(repo, `origin/${defaultBranch}`, head);
+	return { context, base, head };
+}
+
+async function resolvePullRequest(
+	requested: string | undefined,
+	{ repo: github, branch }: RepoContext,
+	head: string,
+	ports: CommandPorts,
+) {
+	if (!github) return undefined;
+	if (!(branch || requested))
+		throw new Error("switch to a branch or pass --pr when publishing screens");
+	await ports.requirePushed(github, head).catch(() => {
+		throw new Error(
+			`push ${head.slice(0, 7)} to GitHub before publishing screens`,
+		);
+	});
+	ports.signal.throwIfAborted();
+	const pr = requested
+		? Number(requested)
+		: await ports.gh.findPullRequest(github, branch);
+	if (!(pr && Number.isSafeInteger(pr)) || pr < 1)
+		throw new Error(`no valid PR number for ${branch}; open one or pass --pr`);
+
+	return pr;
+}
+
+type Comparison = {
+	repo: string;
+	storybook: StorybookOptions;
+	watch: string[];
+	cache: string;
+	outDir: string;
+	base: string;
+	head: string;
+	useCache: boolean;
+};
+
+async function captureComparison(
+	comparison: Comparison,
+	ports: CommandPorts,
+	log: (line: string) => void,
+): Promise<{ results: StoryResult[]; note?: string }> {
+	const { repo, storybook, base, head, watch } = comparison;
+	const changed = await ports.git.diffPaths(repo, base, head);
+	if (!touchesUi(changed, watch))
+		return {
+			results: [],
+			note: "Skipped capture because no watched files changed.",
+		};
+
+	const [baseHasStories, headHasStories] = await Promise.all([
+		ports.git.hasTrackedPath(repo, base, storybook.config),
+		ports.git.hasTrackedPath(repo, head, storybook.config),
+	]);
+	if (!(baseHasStories || headHasStories))
+		return {
+			results: [],
+			note: "Neither commit has a Storybook at the configured path.",
+		};
+
+	const note = baseHasStories
+		? headHasStories
+			? undefined
+			: "The head commit has no Storybook. Existing base stories are shown as removed."
+		: "The base commit has no Storybook. Existing head stories are shown as added.";
+	const results = await captureBoth(
+		comparison,
+		{ baseHasStories, headHasStories },
+		ports,
+		log,
+	);
+	return { results, note };
+}
+
+async function captureBoth(
+	{ repo, storybook, base, head, cache, outDir, useCache }: Comparison,
+	{
+		baseHasStories,
+		headHasStories,
+	}: { baseHasStories: boolean; headHasStories: boolean },
+	ports: CommandPorts,
+	log: (line: string) => void,
+) {
+	const { mkdir, readFile, rm, writeFile } = ports.files;
+	const { signal } = ports;
+	await mkdir(cache, { recursive: true });
+	signal.throwIfAborted();
+	const { chromium } = await import("playwright");
+	const browser = await chromium.launch();
+	const closeBrowser = () => void browser.close().catch(() => undefined);
+	signal.addEventListener("abort", closeBrowser, { once: true });
+	try {
+		signal.throwIfAborted();
+		const captureCode = await readFile(
+			new URL("./capture.js", import.meta.url),
+			"utf8",
+		);
+		const key = hash(
+			[
+				captureCode,
+				browser.version(),
+				chromium.executablePath(),
+				ports.platform.name,
+				ports.platform.arch(),
+			].join("\n"),
+		);
+		const sentinel = await renderSentinel(browser);
+		const sentinelFile = join(cache, `sentinel-${key}.png`);
+		const previous = await readFile(sentinelFile).catch(() => undefined);
+		const captures = join(cache, "stories", key);
+		if (previous && !previous.equals(sentinel)) {
+			await rm(captures, { recursive: true, force: true });
+		}
+		await writeFile(sentinelFile, sentinel);
+
+		const capture = async (
+			side: "base" | "head",
+			sha: string,
+			present: boolean,
+		) => {
+			const dir = join(captures, sha);
+			if (!present) return { manifest: [], dir };
+			const manifestFile = join(dir, "manifest.json");
+			const cached =
+				useCache &&
+				(await readFile(manifestFile, "utf8").catch(() => undefined));
+			if (cached) {
+				log(`${side}: cached capture`);
+				return {
+					manifest: manifestSchema.parse(JSON.parse(cached)),
+					dir,
+				};
+			}
+			const build = await buildStorybook(
+				repo,
+				join(cache, "worktrees", side),
+				sha,
+				storybook,
+				(message) => log(`${side}: ${message}`),
+				ports,
+			);
+			signal.throwIfAborted();
+			await rm(manifestFile, { force: true });
+			const manifest = await captureStories(
+				browser,
+				build,
+				dir,
+				storybook.selector,
+			);
+			log(`${side}: captured ${manifest.length} stories`);
+			return { manifest, dir };
+		};
+		// Keep the browser and cache lock until both captures finish, even on failure.
+		const [before, after] = await Promise.allSettled([
+			capture("base", base, baseHasStories),
+			capture("head", head, headHasStories),
+		]);
+		if (before.status === "rejected") throw before.reason;
+		if (after.status === "rejected") throw after.reason;
+		await mkdir(outDir, { recursive: true });
+		const results = await compareStories(before.value, after.value, outDir);
+		log(`${results.length} changed stories`);
+		return results;
+	} finally {
+		signal.removeEventListener("abort", closeBrowser);
+		await browser.close();
+	}
 }

@@ -77,6 +77,8 @@ function fixture(previous?: RunRecord) {
 		},
 		postStatus: vi.fn().mockResolvedValue(undefined),
 		repo: vi.fn().mockResolvedValue("sam/parser"),
+		head: record.commit,
+		requirePushed: vi.fn().mockResolvedValue(undefined),
 		commit: vi.fn().mockResolvedValue(record.commit),
 		log: vi.fn(),
 		temporary: vi.fn(),

@@ -47,7 +47,10 @@ it("adds native attachment URLs to the stored images and cleans legacy marker", 
 	vi.mocked(uploadPngAttachments).mockResolvedValue(
 		new Map(files.map((file, index) => [file, urls[index]])),
 	);
-	await publishReport(repo, 7, report);
+	await publishReport(repo, 7, report, {
+		deleteMarkerComments,
+		uploadPngAttachments,
+	});
 	expect(uploadPngAttachments).toHaveBeenCalledExactlyOnceWith(repo, files);
 	expect(results[0].images.map((image) => image.githubUrl)).toEqual(urls);
 	expect(deleteMarkerComments).toHaveBeenCalledExactlyOnceWith(
@@ -61,8 +64,11 @@ it("keeps the PR comment untouched when an upload fails", async () => {
 		new Error("second upload failed"),
 	);
 
-	await expect(publishReport(repo, 7, report)).rejects.toThrow(
-		"second upload failed",
-	);
+	await expect(
+		publishReport(repo, 7, report, {
+			deleteMarkerComments,
+			uploadPngAttachments,
+		}),
+	).rejects.toThrow("second upload failed");
 	expect(upsertComment).not.toHaveBeenCalled();
 });

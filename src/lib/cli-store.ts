@@ -1,5 +1,6 @@
 import { CloudStore } from "../cloud/cloud-store.js";
 import { describeError } from "../cloud/upload-transport.js";
+import type { GitHubRepo } from "../core/ports.js";
 import type { RunRecord } from "../core/run-record.js";
 import type {
 	CommitRecords,
@@ -17,8 +18,8 @@ import type {
 } from "../core/store.js";
 import { resolveApiUrl, resolveToken } from "./auth-store.js";
 import * as git from "./clis/git.js";
-import { repoSlug } from "./git.js";
 import { createLocalStore, type LocalStore } from "./local-store.js";
+import { readGitHubRepo, repoSlug } from "./repo-context.js";
 
 type ChecksWritten = WriteChecksResult & {
 	localPaths?: ReadonlyMap<string, string>;
@@ -141,19 +142,20 @@ export class CLIStore implements Store {
 
 export async function createCLIStore(options?: {
 	cwd?: string;
+	context?: { root: string; branch: string; repo?: GitHubRepo };
 }): Promise<CLIStore> {
 	const cwd = options?.cwd ?? process.cwd();
-	const root = await git.repositoryRoot(cwd);
+	const root = options?.context?.root ?? (await git.repositoryRoot(cwd));
 	const local = await createLocalStore(cwd);
 	const cloud = new CloudStore({
 		deps: { throwOnCreateError: true },
 		resolveRepoContext: async () => {
 			try {
 				const [repo, branch] = await Promise.all([
-					repoSlug(),
-					git.headBranch(root),
+					options?.context?.repo ?? readGitHubRepo(root),
+					options?.context?.branch ?? git.currentBranch(root),
 				]);
-				return { repo, branch };
+				return { repo: repoSlug(repo), branch };
 			} catch {
 				return null;
 			}

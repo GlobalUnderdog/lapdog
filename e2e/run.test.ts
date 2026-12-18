@@ -40,9 +40,13 @@ function fixture() {
 	);
 	const runs = join(base, "repo", ".git/lapdog/attachments/run");
 	const posts = join(base, "posts");
-	writeFileSync(join(base, "gh"), '#!/bin/sh\necho "$*" >> "$POSTS"\n', {
-		mode: 0o755,
-	});
+	writeFileSync(
+		join(base, "gh"),
+		'#!/bin/sh\ncase "$2" in */commits/*) [ "$GH_COMMIT_MISSING" != 1 ]; exit $?;; esac\necho "$*" >> "$POSTS"\n',
+		{
+			mode: 0o755,
+		},
+	);
 	const options = {
 		cwd,
 		env: { ...process.env, PATH: `${base}:${process.env.PATH}`, POSTS: posts },
@@ -360,7 +364,6 @@ test("uploads a fresh run when signed in, skips reused runs and --no-upload", as
 		sha,
 		name: "migrate",
 		cwd: "sub",
-		state: "success",
 		outcome: "passed",
 		exitCode: 0,
 	});
@@ -400,4 +403,15 @@ test("uploads a fresh run when signed in, skips reused runs and --no-upload", as
 	const unauth = cli("run", "--name", "local-only", "--", "true");
 	expect(unauth.status, unauth.stderr).toBe(0);
 	expect(requests).toHaveLength(6);
+});
+
+test("--status verifies the commit is on GitHub before recording", () => {
+	const { cli, options, runs, posts } = fixture();
+	Object.assign(options.env, { GH_COMMIT_MISSING: "1" });
+
+	const result = cli("run", "--status", "--", "true");
+
+	expect(result.status).toBe(1);
+	expect(existsSync(posts)).toBe(false);
+	expect(existsSync(runs)).toBe(false);
 });

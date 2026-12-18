@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_LOG_BYTES } from "../cloud/contract.js";
-import { killInFlightCommands, startRun } from "./clis/process.js";
+import { spawnTracked } from "./clis/process.js";
 import { collect } from "./collect.js";
 
 export function temporary(prefix: string) {
@@ -17,45 +17,61 @@ export async function execute(
 	root: string,
 	timeout?: number,
 ) {
+	signal.throwIfAborted();
 	const dir = temporary("lapdog-attach-");
 	try {
-		const child = startRun(argv, cwd, root, dir.path);
-		signal.addEventListener("abort", killInFlightCommands, { once: true });
-		let timedOut = false;
-		const timer =
-			timeout === undefined
-				? undefined
-				: setTimeout(() => {
-						timedOut = true;
-						killInFlightCommands();
-					}, timeout);
-		const chunks: Buffer[] = [];
-		let size = 0;
-		function capture(chunk: Buffer) {
-			if (size > MAX_LOG_BYTES) return;
-			chunks.push(chunk.subarray(0, MAX_LOG_BYTES + 1 - size));
-			size += chunk.length;
-		}
-		child.stdout.on("data", capture).pipe(process.stdout, { end: false });
-		child.stderr.on("data", capture).pipe(process.stderr, { end: false });
-		const code = await new Promise<number>((resolve, reject) => {
-			child.once("error", reject);
-			child.once("close", (code, signal) =>
-				resolve(code ?? (signal ? 128 + constants.signals[signal] : 1)),
-			);
-		}).finally(() => clearTimeout(timer));
+		const result = await spawnTracked({
+			argv,
+			cwd,
+			root,
+			attachDir: dir.path,
+			env: process.env,
+			input: "inherit",
+			signal,
+			timeout,
+			// Keep one extra byte so collect can reject an oversized log.
+			captureLimit: MAX_LOG_BYTES + 1,
+			output: process,
+		}).result;
 		signal.throwIfAborted();
-		// Retain at most one byte beyond the limit so collect can reject the
-		// entire log and reserve its name even when the output was too large.
-		const bytes = Buffer.concat(chunks);
+		if (result.error) throw result.error;
+		const code =
+			result.code ??
+			(result.signal ? 128 + constants.signals[result.signal] : 1);
 		return {
-			exitCode: timedOut ? null : code,
+			exitCode: result.timedOut ? null : code,
 			files: collect(dir.path, [
-				{ name: "output.log", bytes, mediaType: "text/plain" },
+				{ name: "output.log", bytes: result.output, mediaType: "text/plain" },
 			]),
 		};
 	} finally {
-		signal.removeEventListener("abort", killInFlightCommands);
 		dir.remove();
 	}
+}
+
+export async function runShellCheck(
+	shell: string,
+	cwd: string,
+	root: string,
+	timeout: number,
+	signal?: AbortSignal,
+) {
+	const result = await spawnTracked({
+		shell,
+		cwd,
+		root,
+		timeout,
+		signal,
+		captureLimit: MAX_LOG_BYTES + 1,
+	}).result;
+	const truncated = result.output.length > MAX_LOG_BYTES;
+	const log = truncated
+		? result.output.subarray(0, MAX_LOG_BYTES - 64).toString() +
+			"\nlapdog: check log truncated\n"
+		: result.output.toString();
+	return {
+		code: result.code ?? 1,
+		timedOut: result.timedOut,
+		log: result.error ? `lapdog: ${result.error.message}\n` : log,
+	};
 }

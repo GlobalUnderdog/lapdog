@@ -4,12 +4,15 @@ import { type CloudClient, createCloudClient } from "../cloud/client.js";
 import { CloudStore } from "../cloud/cloud-store.js";
 import { RepoSchema, ShaSchema } from "../cloud/contract.js";
 import { SHA256_SKIP_WARNING } from "../cloud/upload-run.js";
+import { UsageError } from "../core/command.js";
 import { renderShareMarkdown, type ShareBadgeRecord } from "../core/comment.js";
 import type { CheckRecord } from "../core/store.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
-import { headBranch, resolveCommit } from "../lib/clis/git.js";
+import { currentBranch, resolveCommit } from "../lib/clis/git.js";
 import { repoSlug } from "../lib/git.js";
+import { invoke } from "../lib/invoke.js";
 import { createLocalStore } from "../lib/local-store.js";
+import type { CommandPorts } from "../lib/ports.js";
 import { formatUploadSummary, selectRunsToUpload } from "./select-runs.js";
 
 type Link = Awaited<ReturnType<CloudClient["shares"]["list"]>>[number];
@@ -121,20 +124,17 @@ function buildBadgeRecords({
 	return records;
 }
 class Refused extends Error {}
-class LocalError extends Error {}
-function fail(error: unknown) {
-	console.error(
-		error instanceof ORPCError && error.status === 401
-			? "lapdog login expired; run lapdog auth login"
-			: error instanceof Refused || error instanceof LocalError
-				? error.message
-				: "could not share results",
-	);
-	process.exitCode = error instanceof LocalError ? 2 : 1;
+class LocalError extends UsageError {}
+function shareError(error: unknown) {
+	return error instanceof ORPCError && error.status === 401
+		? "lapdog login expired; run lapdog auth login"
+		: error instanceof Refused || error instanceof LocalError
+			? error.message
+			: "could not share results";
 }
-async function manage(value?: string) {
-	const apiUrl = resolveApiUrl();
-	const auth = await resolveToken(apiUrl);
+async function manage(ports: CommandPorts, value?: string) {
+	const apiUrl = ports.auth.resolveApiUrl();
+	const auth = await ports.auth.resolveToken(apiUrl);
 	if (!auth) throw new Refused("sign in with lapdog auth login first");
 	const { shares } = createCloudClient({ apiUrl, token: auth.token });
 	const links = await shares.list();
@@ -143,7 +143,7 @@ async function manage(value?: string) {
 			const expiry = l.expiresAt
 				? `expires ${l.expiresAt.slice(0, 10)}`
 				: "never expires";
-			console.log(
+			ports.print(
 				`${l.url}  ${l.commit.slice(0, 7)}  ${l.repo}  ${expiry}  ${audience(l)}`,
 			);
 		}
@@ -160,7 +160,7 @@ async function manage(value?: string) {
 	if (matches.length !== 1)
 		throw new Refused("unknown or ambiguous share link");
 	await shares.revoke({ id: matches[0].id });
-	console.log(`revoked ${matches[0].url}`);
+	ports.print(`revoked ${matches[0].url}`);
 }
 
 export async function publish({
@@ -185,7 +185,7 @@ export async function publish({
 		.catch(() => {
 			throw new LocalError("expected a GitHub origin");
 		});
-	const branch = await headBranch(cwd);
+	const branch = await currentBranch(cwd);
 	const localStore = await createLocalStore(cwd).catch(() => {
 		throw new LocalError("could not read local results");
 	});
@@ -366,14 +366,16 @@ export function configureShare(command: Command) {
 				command.error("invalid commit", { exitCode: 2 });
 			if (options.json && options.markdown)
 				command.error("use --json or --markdown, not both", { exitCode: 2 });
-			await publish(options).catch(fail);
+			await invoke(() => publish(options), { error: shareError });
 		});
 	command
 		.command("list")
 		.description("List your links")
-		.action(() => manage().catch(fail));
+		.action(() => invoke((ports) => manage(ports), { error: shareError }));
 	command
 		.command("revoke <link>")
 		.description("Revoke a URL or prefix")
-		.action((value) => manage(value).catch(fail));
+		.action((value) =>
+			invoke((ports) => manage(ports, value), { error: shareError }),
+		);
 }

@@ -50,7 +50,7 @@ vi.mock("../lib/auth-store.js", () => ({
 }));
 
 vi.mock("../lib/clis/git.js", () => ({
-	headBranch: vi.fn().mockResolvedValue("feat/test"),
+	currentBranch: vi.fn().mockResolvedValue("feat/test"),
 	resolveCommit: vi.fn().mockResolvedValue("3f9c2ab".padEnd(40, "0")),
 }));
 

@@ -6,16 +6,10 @@ import {
 } from "../core/comment.js";
 import { runResultPost } from "../core/run-record.js";
 import { checkStatus } from "../core/status.js";
-import type { Store, StoredScreens } from "../core/store.js";
-import { findPullRequest, type GitHubRepo, upsertComment } from "./clis/gh.js";
+import type { CommitRecords, Store, StoredScreens } from "../core/store.js";
+import { findPullRequest, upsertComment } from "./clis/gh.js";
 
-export function parseRepoSlug(slug: string): GitHubRepo {
-	const [owner, name] = slug.split("/");
-	if (!(owner && name)) {
-		throw new Error(`invalid repository slug: ${slug}`);
-	}
-	return { owner, name };
-}
+import { parseRepoSlug } from "./repo-context.js";
 
 function commentScreens(s: StoredScreens): CommentScreens {
 	return {
@@ -35,12 +29,12 @@ function commentScreens(s: StoredScreens): CommentScreens {
 	};
 }
 
-export async function buildPrComment(
+export function commitChecks(
 	sha: string,
-	store: Pick<Store, "readCommit" | "readCheckLog" | "readRunLog">,
-): Promise<string> {
-	const records = await store.readCommit(sha);
-	const checks: CommentCheck[] = await Promise.all([
+	records: CommitRecords,
+	store: Pick<Store, "readCheckLog" | "readRunLog">,
+): Promise<CommentCheck[]> {
+	return Promise.all([
 		...records.checks.map(async (c) => ({
 			...checkStatus(c.name, c.outcome),
 			log:
@@ -56,6 +50,13 @@ export async function buildPrComment(
 					: undefined,
 		})),
 	]);
+}
+export async function buildPrComment(
+	sha: string,
+	store: Pick<Store, "readCommit" | "readCheckLog" | "readRunLog">,
+): Promise<string> {
+	const records = await store.readCommit(sha);
+	const checks = await commitChecks(sha, records, store);
 
 	return renderEmojiComment({
 		sha,
@@ -73,9 +74,9 @@ export async function postPrComment(
 	options: { pr?: number; store: Store },
 ): Promise<{ pr: number; url: string } | null> {
 	const repo = parseRepoSlug(repoSlugStr);
-	const pr = options.pr ?? findPullRequest(repo, branch);
+	const pr = options.pr ?? (await findPullRequest(repo, branch));
 	if (!pr) return null;
 	const body = await buildPrComment(sha, options.store);
-	const url = upsertComment(repo, pr, body, LAPDOG_COMMENT_MARKER);
+	const url = await upsertComment(repo, pr, body, LAPDOG_COMMENT_MARKER);
 	return { pr, url };
 }

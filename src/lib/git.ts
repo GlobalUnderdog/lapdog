@@ -1,5 +1,6 @@
 import * as git from "./clis/git.js";
 import { commandStderr } from "./clis/process.js";
+import { repoSlug as formatRepo, readGitHubRepo } from "./repo-context.js";
 
 // Preserve the async wrapper's Promise behavior for callers.
 // biome-ignore lint/suspicious/useAwait: adding await would alter the returned Promise identity
@@ -21,17 +22,8 @@ export async function changedFiles(
 	}
 }
 
-// Resolved once per Run: the slug cannot change mid-Run, and the shutdown
-// path must never stall resolving it again before a post. The lookup is
-// cached as a promise, failure included, so a failed lookup is attempted
-// exactly once too.
-let slugLookup: Promise<string> | undefined;
-
-export function repoSlug(): Promise<string> {
-	slugLookup ??= git
-		.originConfigUrl()
-		.then((url) => url.replace(/^.*github\.com[/:]/, "").replace(/\.git$/, ""));
-	return slugLookup;
+export async function repoSlug(cwd = process.cwd()): Promise<string> {
+	return formatRepo(await readGitHubRepo(cwd));
 }
 
 function isAuthFailure(text: string) {
@@ -40,25 +32,31 @@ function isAuthFailure(text: string) {
 	);
 }
 
-export async function push(branch: string, noPush: boolean, sha: string) {
+export async function push(
+	branch: string,
+	noPush: boolean,
+	sha: string,
+	log: (message: string) => void,
+	signal: AbortSignal,
+) {
 	if (noPush) return;
-	console.error("pushing…");
+	log("pushing…");
 	let remoteSha = "";
 	try {
 		remoteSha = await git.remoteBranchRef(branch);
 	} catch {
 		/* push will provide the useful error */
 	}
+	signal.throwIfAborted();
 	if (remoteSha.split(/\s/)[0] === sha) {
-		console.error(
-			`${branch} already up to date on origin (${sha.slice(0, 7)})`,
-		);
+		log(`${branch} already up to date on origin (${sha.slice(0, 7)})`);
 		return;
 	}
 	try {
 		const upstream = await git.upstreamBranch().catch(() => "");
+		signal.throwIfAborted();
 		await git.pushBranch(branch, Boolean(upstream));
-		console.error(`pushed ${branch} to origin (${sha.slice(0, 7)})`);
+		log(`pushed ${branch} to origin (${sha.slice(0, 7)})`);
 	} catch (error) {
 		const text = commandStderr(error);
 		if (isAuthFailure(text))

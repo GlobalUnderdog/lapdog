@@ -1,5 +1,6 @@
 import { join, relative } from "node:path";
 import type { Attachment } from "../core/attachment.js";
+import { UsageError } from "../core/command.js";
 import type { RunPorts } from "../core/ports.js";
 import {
 	interruptedStatus,
@@ -49,13 +50,15 @@ export async function run(
 	argv: string[],
 	options: Options,
 ): Promise<RunRecord> {
-	const head = await ports.commit("HEAD");
+	const { head } = ports;
 	const commit =
 		options.commit === undefined ? head : await ports.commit(options.commit);
 	if (commit === head) {
 		const dirty = await ports.status(ports.root);
-		if (dirty) throw new Error(dirtyTreeMessage(dirty, "run"));
+		if (dirty) throw new UsageError(dirtyTreeMessage(dirty, "run"));
 	}
+	ports.signal.throwIfAborted();
+	if (options.status) await ports.requirePushed(commit);
 	ports.signal.throwIfAborted();
 	const previous = await latestRecord(ports.store, commit, name);
 	const given =
@@ -64,7 +67,7 @@ export async function run(
 			: undefined;
 	const command = given ?? previous?.record.command;
 	if (!command)
-		throw new Error(
+		throw new UsageError(
 			`no run "${name}" at ${commit.slice(0, 7)}; pass the command after --`,
 		);
 	if (

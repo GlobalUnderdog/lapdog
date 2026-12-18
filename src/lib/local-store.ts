@@ -362,6 +362,6 @@ export async function createLocalStore(cwd = process.cwd()) {
 	const common = await git.commonDir(root);
 	return new LocalStore({
 		gitDir: resolve(root, common),
-		branch: await git.headBranch(root),
+		branch: await git.currentBranch(root),
 	});
 }

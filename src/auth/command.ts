@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { realPorts } from "../lib/ports.js";
+import { invoke } from "../lib/invoke.js";
 import type { AuthCommandOptions } from "./run.js";
 
 export function configureAuth(command: Command): void {
@@ -12,10 +12,15 @@ export function configureAuth(command: Command): void {
 			"--api-url <url>",
 			"lapdog Cloud base URL (default: LAPDOG_API_URL or https://app.lapdog.globalunderdog.com)",
 		)
-		.action(async (options: AuthCommandOptions) => {
-			const { runAuthLogin } = await import("./run.js");
-			await runAuthLogin(options, realPorts());
-		});
+		.action((options: AuthCommandOptions) =>
+			invoke(
+				async (ports) => {
+					const { runAuthLogin } = await import("./run.js");
+					return runAuthLogin(options, ports);
+				},
+				{ graceful: true },
+			),
+		);
 
 	command
 		.command("status")
@@ -24,8 +29,13 @@ export function configureAuth(command: Command): void {
 			"--api-url <url>",
 			"lapdog Cloud base URL (default: LAPDOG_API_URL or https://app.lapdog.globalunderdog.com)",
 		)
-		.action(async (options: AuthCommandOptions) => {
-			const { runAuthStatus } = await import("./run.js");
-			await runAuthStatus(options, realPorts());
-		});
+		.action((options: AuthCommandOptions) =>
+			invoke(
+				async (ports) => {
+					const { runAuthStatus } = await import("./run.js");
+					return runAuthStatus(options, ports);
+				},
+				{ graceful: true },
+			),
+		);
 }

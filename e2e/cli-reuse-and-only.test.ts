@@ -39,7 +39,7 @@ describe("lapdog CLI contract: logs, reuse, and --only", () => {
 			"short failure",
 		);
 		expect(result.stdout).toContain(
-			`posted 3 Commit Statuses to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; 2 of 3 Checks failed`,
+			`posted 3 Commit Statuses to example/lapdog-test ${repo.sha.slice(0, 7)}; 2 of 3 Checks failed`,
 		);
 		const posts = await readFile(postLog, "utf8");
 		expect(posts).toContain("description=passed in 1s");
@@ -66,7 +66,7 @@ describe("lapdog CLI contract: logs, reuse, and --only", () => {
 		expect(result.status).toBe(0);
 		expect(result.stdout).toMatch(/^unit +passed.*reused/m);
 		expect(result.stdout).toContain(
-			`posted 1 Commit Status to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
+			`posted 1 Commit Status to example/lapdog-test ${repo.sha.slice(0, 7)}; all 2 Checks passed`,
 		);
 		result = runChecks(repo, []);
 		if (result.status !== 0)
@@ -225,7 +225,7 @@ describe("lapdog CLI contract: logs, reuse, and --only", () => {
 		// The denominator is the selection (2), never the config (3), and one
 		// post reads in the singular.
 		expect(result.stdout).toContain(
-			`posted 1 Commit Status to ${repo.remote.replace(/\.git$/, "")} ${repo.sha.slice(0, 7)}; 1 of 2 Checks failed`,
+			`posted 1 Commit Status to example/lapdog-test ${repo.sha.slice(0, 7)}; 1 of 2 Checks failed`,
 		);
 		expect(result.stdout).not.toContain("1 of 3");
 	});
