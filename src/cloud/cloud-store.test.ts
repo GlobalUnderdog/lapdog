@@ -33,8 +33,7 @@ describe("CloudStore", () => {
 									name: "lint",
 									createdAt: runRecord.startedAt,
 									uploader: "sam",
-									state: "failure",
-									description: "failed in 2s (exit 1)",
+									outcome: { status: "failed", durationMs: 2000, exitCode: 1 },
 									log: {
 										status: "ready",
 										readUrl: "https://blob.test/lint.log",
@@ -50,8 +49,6 @@ describe("CloudStore", () => {
 									name: "migrate",
 									argv: ["pnpm", "migrate"],
 									cwd: ".",
-									state: "success",
-									description: "passed in 1s",
 									outcome: "passed",
 									exitCode: 0,
 									durationMs: 1000,
@@ -117,11 +114,7 @@ describe("CloudStore", () => {
 				name: "lint",
 				createdAt: runRecord.startedAt,
 				uploader: "sam",
-				post: {
-					context: "lapdog/lint",
-					state: "failure",
-					description: "failed in 2s (exit 1)",
-				},
+				outcome: { status: "failed", durationMs: 2000, exitCode: 1 },
 			},
 		]);
 		expect(commit.notRun).toEqual([{ job: "deploy", reason: "needs secrets" }]);
@@ -238,11 +231,10 @@ describe("CloudStore", () => {
 				sha,
 				repo: "owner/repo",
 				branch: "feat",
-				posts: [
+				checks: [
 					{
-						context: "lapdog/lint",
-						state: "success",
-						description: "passed in 1s",
+						name: "lint",
+						outcome: { status: "passed", durationMs: 1000 },
 					},
 				],
 				logs: [

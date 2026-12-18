@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import type { Ports } from "../core/ports.js";
-import type { FinalStatus, LatestStatus } from "../core/status.js";
+import type { StoredCheck } from "../core/store.js";
 import type { Check } from "../lib/check-config.js";
 import { extractTree } from "../lib/clis/git.js";
 import { startCheck } from "../lib/clis/process.js";
@@ -27,8 +27,7 @@ export type Result =
 	| {
 			check: Check;
 			status: "reused";
-			outcome: FinalStatus;
-			stored: LatestStatus;
+			stored: StoredCheck;
 	  };
 
 export function isPosted(result: Result): result is PostedResult {

@@ -4,6 +4,8 @@ import {
 	LAPDOG_COMMENT_MARKER,
 	renderEmojiComment,
 } from "../core/comment.js";
+import { runResultPost } from "../core/run-record.js";
+import { checkStatus } from "../core/status.js";
 import type { Store, StoredScreens } from "../core/store.js";
 import { findPullRequest, type GitHubRepo, upsertComment } from "./clis/gh.js";
 
@@ -40,20 +42,16 @@ export async function buildPrComment(
 	const records = await store.readCommit(sha);
 	const checks: CommentCheck[] = await Promise.all([
 		...records.checks.map(async (c) => ({
-			context: c.post.context,
-			state: c.post.state,
-			description: c.post.description,
+			...checkStatus(c.name, c.outcome),
 			log:
-				c.post.state === "failure" || c.post.state === "error"
+				c.outcome.status !== "passed" && c.outcome.status !== "path-skipped"
 					? await store.readCheckLog(sha, c.name).catch(() => undefined)
 					: undefined,
 		})),
 		...records.runs.map(async (r) => ({
-			context: r.post.context,
-			state: r.post.state,
-			description: r.post.description,
+			...runResultPost(r.record),
 			log:
-				r.hasLog && (r.post.state === "failure" || r.post.state === "error")
+				r.hasLog && r.record.outcome !== "passed"
 					? await store.readRunLog(sha, r.id).catch(() => undefined)
 					: undefined,
 		})),

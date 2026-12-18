@@ -147,8 +147,18 @@ test("renders share markdown with badges for checks and screens", () => {
 		repo: "rin/parser",
 		commit: sha,
 		records: [
-			{ kind: "check", name: "lint", runId: "run1", state: "success" },
-			{ kind: "check", name: "unit", runId: "run1", state: "failure" },
+			{
+				kind: "check",
+				name: "lint",
+				runId: "run1",
+				outcome: { status: "passed", durationMs: 0 },
+			},
+			{
+				kind: "check",
+				name: "unit",
+				runId: "run1",
+				outcome: { status: "failed", durationMs: 0, exitCode: 1 },
+			},
 			{ kind: "screens", id: "scr1", changedCount: 2 },
 		],
 	});
@@ -196,7 +206,12 @@ test("renders not-run jobs in PR comments and share markdown", () => {
 		repo: "rin/parser",
 		commit: sha,
 		records: [
-			{ kind: "check", name: "ci.yml/lint", runId: "run1", state: "success" },
+			{
+				kind: "check",
+				name: "ci.yml/lint",
+				runId: "run1",
+				outcome: { status: "passed", durationMs: 0 },
+			},
 		],
 		notRun,
 	});

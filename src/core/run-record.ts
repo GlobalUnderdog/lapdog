@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+	DurationSchema,
+	ExitCodeSchema,
+	RunOutcomeSchema,
+} from "./outcomes.js";
 import { failedStatus, passedStatus } from "./status.js";
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -22,10 +27,10 @@ export const runRecord = z.object({
 					),
 			),
 	}),
-	outcome: z.enum(["passed", "failed", "timed-out"]),
-	exitCode: z.number().int().nullable(),
+	outcome: RunOutcomeSchema,
+	exitCode: ExitCodeSchema,
 	startedAt: z.iso.datetime(),
-	durationMs: z.number().int().nonnegative(),
+	durationMs: DurationSchema,
 });
 
 export type RunRecord = z.infer<typeof runRecord>;
@@ -38,6 +43,10 @@ export function runResultPost(record: RunRecord) {
 		: failedStatus(
 				name,
 				seconds,
-				record.exitCode === null ? "timeout" : `exit ${record.exitCode}`,
+				record.outcome === "timed-out"
+					? "timeout"
+					: record.exitCode === null
+						? "no exit code"
+						: `exit ${record.exitCode}`,
 			);
 }

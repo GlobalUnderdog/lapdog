@@ -1,43 +1,49 @@
 import {
-	failedStatus,
+	type CheckOutcome,
+	checkCompleted,
+	checkFailed,
+} from "../core/outcomes.js";
+import {
+	checkStatus,
 	interruptedStatus,
-	passedStatus,
 	type StatusPost,
 	statusContext,
 } from "../core/status.js";
+import type { CheckRecord } from "../core/store.js";
 import type { Check } from "../lib/check-config.js";
 import { isPosted, type PostedResult, type Result } from "./checks.js";
 import type { Plan } from "./plan.js";
 import type { NotRunJob } from "./workflow-scan.js";
 
-export function resultPost(result: PostedResult): StatusPost {
-	const context = statusContext(result.check.name);
+export function checkOutcome(result: PostedResult): CheckOutcome {
+	const durationMs = result.duration * 1000;
+	if (result.timedOut) {
+		return {
+			status: "timed-out",
+			durationMs,
+			incomplete: result.status === "error",
+		};
+	}
 	switch (result.status) {
 		case "blocked":
-			return {
-				context,
-				state: "failure",
-				description: `not run; depends on ${(result.blockedOn ?? []).join(", ")}`,
-			};
+			return { status: "blocked", blockedOn: result.blockedOn ?? [] };
 		case "path-skipped":
-			return { context, state: "success", description: "no matching changes" };
+			return { status: "path-skipped" };
 		case "passed":
-			return passedStatus(result.check.name, result.duration);
+			return { status: "passed", durationMs };
 		case "failed":
-			return failedStatus(
-				result.check.name,
-				result.duration,
-				result.timedOut ? "timeout" : `exit ${result.code}`,
-			);
+			return { status: "failed", durationMs, exitCode: result.code ?? null };
 		case "error":
 			return {
-				context,
-				state: "error",
-				description: result.timedOut
-					? `timed out in ${result.duration}s`
-					: (result.errorReason ?? "act exited without a result"),
+				status: "error",
+				durationMs,
+				reason: result.errorReason ?? "act exited without a result",
 			};
 	}
+}
+
+export function resultPost(result: PostedResult): StatusPost {
+	return checkStatus(result.check.name, checkOutcome(result));
 }
 
 export function outcome(
@@ -60,15 +66,20 @@ export function outcome(
 			(result.status === "error" && result.log !== undefined),
 	);
 	const states = ordered.map((result) =>
-		result.status === "reused" ? result.outcome.status : result.status,
+		result.status === "reused" ? result.stored.outcome : checkOutcome(result),
 	);
-	const failed = states.filter((status) => status === "failed").length;
-	const blocked = states.filter((status) => status === "blocked").length;
-	const errored = states.filter((status) => status === "error").length;
-	const failures = failed + blocked + errored;
-	const passed = states.filter((status) => status === "passed").length;
+	// An incomplete timeout posts Commit Status `error`, so it counts as errored.
+	const failed = states.filter(
+		(outcome) =>
+			outcome.status === "failed" ||
+			(outcome.status === "timed-out" && checkCompleted(outcome)),
+	).length;
+	const blocked = states.filter(({ status }) => status === "blocked").length;
+	const errored = states.filter((outcome) => !checkCompleted(outcome)).length;
+	const failures = states.filter(checkFailed).length;
+	const passed = states.filter(({ status }) => status === "passed").length;
 	const pathSkipped = states.filter(
-		(status) => status === "path-skipped",
+		({ status }) => status === "path-skipped",
 	).length;
 	const countEntries = [
 		...(failures > 0
@@ -107,10 +118,15 @@ export function outcome(
 		selected: plan.selected.length,
 		notRunCount: notRun.length,
 		failures,
-		posts: [
+		checks: [
 			...posted.filter((result) => result.status === "path-skipped"),
 			...posted.filter((result) => result.status !== "path-skipped"),
-		].map(resultPost),
+		].map(
+			(result): CheckRecord => ({
+				name: result.check.name,
+				outcome: checkOutcome(result),
+			}),
+		),
 		message: noRunMessage,
 		exitCode: failures > 0 ? 1 : 0,
 	};

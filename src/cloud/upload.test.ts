@@ -59,21 +59,22 @@ describe("uploadChecks", () => {
 		repo: "acme/web",
 		sha: SHA,
 		branch: "fix-login",
-		posts: [
+		checks: [
 			{
-				context: "lapdog/lint",
-				state: "success" as const,
-				description: "passed in 4s",
+				name: "lint",
+				outcome: { status: "passed" as const, durationMs: 4000 },
 			},
 			{
-				context: "lapdog/unit",
-				state: "error" as const,
-				description: "act error",
+				name: "unit",
+				outcome: {
+					status: "error" as const,
+					durationMs: 0,
+					reason: "act error",
+				},
 			},
 			{
-				context: "lapdog/build",
-				state: "failure" as const,
-				description: "not run; depends on unit",
+				name: "build",
+				outcome: { status: "blocked" as const, blockedOn: ["unit"] },
 			},
 		],
 		logs: [
@@ -190,20 +191,17 @@ describe("uploadChecks", () => {
 			checks: [
 				{
 					name: "lint",
-					state: "success",
-					description: "passed in 4s",
+					outcome: { status: "passed", durationMs: 4000 },
 					logBytes: 8,
 				},
 				{
 					name: "unit",
-					state: "error",
-					description: "act error",
+					outcome: { status: "error", durationMs: 0, reason: "act error" },
 					logBytes: 10,
 				},
 				{
 					name: "build",
-					state: "failure",
-					description: "not run; depends on unit",
+					outcome: { status: "blocked", blockedOn: ["unit"] },
 				},
 			],
 		});
@@ -319,7 +317,7 @@ describe("uploadChecks", () => {
 		await uploadChecks(
 			{
 				...baseParams,
-				posts: [baseParams.posts[0]],
+				checks: [baseParams.checks[0]],
 				logs: [baseParams.logs[0]],
 			},
 			{

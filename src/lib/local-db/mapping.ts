@@ -1,14 +1,10 @@
 import { basename } from "node:path";
 import { z } from "zod";
+import { CheckOutcomeSchema } from "../../core/outcomes.js";
 import { runRecord } from "../../core/run-record.js";
+import type { CheckRecord, ScreenStory } from "../../core/store.js";
 import {
-	STATUS_PREFIX,
-	type StatusPost,
-	statusContext,
-} from "../../core/status.js";
-import type { ScreenStory } from "../../core/store.js";
-import {
-	checkResult,
+	type checkResult,
 	type commandRun,
 	type screenRun,
 	screenStory,
@@ -19,9 +15,7 @@ export const notRunSchema = z.object({
 	entries: z.array(z.object({ job: z.string(), reason: z.string() })),
 });
 export const imageFile = z.string().regex(/^[\w-]+\.png$/);
-const statusState = z.enum(checkResult.state.enumValues);
 export function readRun(row: typeof commandRun.$inferSelect) {
-	statusState.parse(row.state);
 	return {
 		id: row.id,
 		record: runRecord.parse({
@@ -42,11 +36,7 @@ export function readCheck(
 	return {
 		createdAt: row.createdAt.toISOString(),
 		name: row.name,
-		post: {
-			context: statusContext(row.name),
-			state: statusState.parse(row.state),
-			description: z.string().parse(row.description),
-		},
+		outcome: CheckOutcomeSchema.parse(row.outcome),
 	};
 }
 
@@ -97,18 +87,13 @@ export function readScreenRun(row: typeof screenRun.$inferSelect) {
 
 export function writeCheck(
 	runId: string,
-	post: StatusPost,
+	check: CheckRecord,
 	logId: (name: string) => string | undefined,
 ): typeof checkResult.$inferInsert {
-	if (!post.context.startsWith(STATUS_PREFIX))
-		throw new Error("Invalid Check context");
-	const name = post.context.slice(STATUS_PREFIX.length);
 	return {
 		runId,
-		name,
-		state: post.state,
-		description: post.description,
-		logArtifactId: logId(name),
+		...check,
+		logArtifactId: logId(check.name),
 	};
 }
 

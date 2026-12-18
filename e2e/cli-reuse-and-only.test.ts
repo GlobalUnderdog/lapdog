@@ -24,9 +24,7 @@ describe("lapdog CLI contract: logs, reuse, and --only", () => {
 		expect(result.status).toBe(1);
 		expect(result.stdout.split("\n")).toContain("pass     passed   1s");
 		expect(result.stdout.split("\n")).toContain("fail     failed   1s  exit 3");
-		expect(result.stdout.split("\n")).toContain(
-			"timeout  failed   1s  timeout",
-		);
+		expect(result.stdout.split("\n")).toContain("timeout  timed-out  1s");
 		expect(result.stdout).toContain("timeout");
 		expect(result.stdout).toContain("fail output:\nshort failure");
 		expect(result.stdout).not.toContain("fail output (last 1,500");

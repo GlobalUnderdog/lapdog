@@ -2,9 +2,10 @@ import { appendFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import process from "node:process";
+import { checkCompleted, describeCheck } from "../core/outcomes.js";
 import type { Ports } from "../core/ports.js";
 import {
-	latestFromStore,
+	checkStatus,
 	pendingStatus,
 	type StatusPost,
 	statusContext,
@@ -487,12 +488,12 @@ export async function runChecks(options: Options, ports: Ports) {
 		const store = await createCLIStore();
 		const latestStatuses = await store
 			.listChecks(info.sha)
-			.then(({ checks }) => latestFromStore(checks))
+			.then(({ checks }) => new Map(checks.map((check) => [check.name, check])))
 			.catch((error) => {
 				console.error(
 					`warning: could not read earlier results (${errorMessage(error)}); running every selected Check`,
 				);
-				return latestFromStore([]);
+				return new Map();
 			});
 		const changed = await changedFiles(info.defaultBranch);
 		const plan = planRun(info.checks, {
@@ -503,10 +504,10 @@ export async function runChecks(options: Options, ports: Ports) {
 		});
 		state.toRun = plan.run;
 		for (const check of plan.run) {
-			const status = latestStatuses.get(statusContext(check.name));
-			if (status?.state === "error")
+			const status = latestStatuses.get(check.name)?.outcome;
+			if (status && !checkCompleted(status))
 				console.error(
-					`${check.name}  latest result is ${status.state} (${status.description}); running it again`,
+					`${check.name}  latest result is ${status.status} (${describeCheck(status)}); running it again`,
 				);
 		}
 
@@ -538,7 +539,7 @@ export async function runChecks(options: Options, ports: Ports) {
 		const checkWritePayload = {
 			sha: info.sha,
 			branch: info.branch,
-			posts: result.posts,
+			checks: result.checks,
 			logs: result.logs.map((entry) => ({
 				name: entry.check.name,
 				log: entry.log,
@@ -555,7 +556,9 @@ export async function runChecks(options: Options, ports: Ports) {
 		if (result.message === undefined) {
 			const run = state;
 			const posts = await Promise.all(
-				result.posts.map((post) => postFinal(run, post)),
+				result.checks
+					.map(({ name, outcome }) => checkStatus(name, outcome))
+					.map((post) => postFinal(run, post)),
 			);
 			const posted = posts.filter(Boolean).length;
 			state.phase = "done";
@@ -598,9 +601,11 @@ export async function runChecks(options: Options, ports: Ports) {
 					);
 				if (written.url) {
 					await Promise.all(
-						result.posts.map((post) =>
-							postStatus({ ...post, targetUrl: written.url }, info.sha),
-						),
+						result.checks
+							.map(({ name, outcome }) => checkStatus(name, outcome))
+							.map((post) =>
+								postStatus({ ...post, targetUrl: written.url }, info.sha),
+							),
 					);
 				}
 				try {

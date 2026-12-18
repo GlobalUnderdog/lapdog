@@ -1,4 +1,4 @@
-import { type RunRecord, runResultPost } from "../core/run-record.js";
+import type { RunRecord } from "../core/run-record.js";
 import { ShaSchema } from "./contract.js";
 import {
 	prepareLogForUpload,
@@ -54,8 +54,6 @@ export async function uploadRun(
 		return;
 	}
 
-	const post = runResultPost(params.record);
-	const state = post.state === "failure" ? "failure" : "success";
 	const localLogPath = params.localPath ?? "the Local Store";
 	const logText =
 		params.log === undefined
@@ -77,8 +75,6 @@ export async function uploadRun(
 			name: params.record.name,
 			argv: params.record.command.argv,
 			cwd: params.record.command.cwd,
-			state,
-			description: post.description,
 			outcome: params.record.outcome,
 			exitCode: params.record.exitCode,
 			durationMs: params.record.durationMs,

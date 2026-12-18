@@ -12,7 +12,6 @@ import {
 	sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { runResultPost } from "../core/run-record.js";
 
 import type {
 	Store,
@@ -138,7 +137,6 @@ export class LocalStore implements Store {
 				id,
 				record,
 				name: record.name,
-				post: runResultPost(record),
 				hasLog: !!file && existsSync(file),
 			};
 		});
@@ -165,15 +163,12 @@ export class LocalStore implements Store {
 		const db = await this.db;
 		const id = randomBytes(5).toString("hex");
 		const rows = await stageFiles(this.attachments, "run", id, files);
-		const { state, description } = runResultPost(record);
 		const insert = db.insert(commandRun).values({
 			id,
 			sha: record.commit,
 			branch: branch ?? this.branch,
 			name: record.name,
 			...record.command,
-			state,
-			description,
 			outcome: record.outcome,
 			exitCode: record.exitCode,
 			durationMs: record.durationMs,
@@ -266,8 +261,8 @@ export class LocalStore implements Store {
 			})),
 		);
 		const localPaths = new Map<string, string>();
-		const results = input.posts.map((post) =>
-			writeCheck(id, post, (name) => {
+		const results = input.checks.map((check) =>
+			writeCheck(id, check, (name) => {
 				const row = rows.get(`${name}.log`);
 				if (row) localPaths.set(name, this.logPath(row.pathname));
 				return row?.id;

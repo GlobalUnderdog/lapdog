@@ -1,4 +1,8 @@
-import type { StoredCheck } from "./store.js";
+import {
+	type CheckOutcome,
+	checkCompleted,
+	describeCheck,
+} from "./outcomes.js";
 
 export type StatusPost = {
 	context: string;
@@ -51,48 +55,18 @@ export function failedStatus(
 	};
 }
 
-export type LatestStatus = Pick<StatusPost, "state" | "description"> & {
-	createdAt?: string;
-	creator?: string;
-};
-
-export function latestFromStore(
-	checks: readonly StoredCheck[],
-): Map<string, LatestStatus> {
-	return new Map(
-		checks.map(({ post, createdAt, uploader }) => [
-			post.context,
-			{ ...post, createdAt, creator: uploader },
-		]),
-	);
-}
-
-export type FinalStatus =
-	| { status: "passed"; duration?: number }
-	| { status: "failed"; duration?: number; code?: number; timedOut: boolean }
-	| { status: "blocked"; blockedOn: string[] }
-	| { status: "path-skipped" };
-
-export function parseFinalStatus({
-	state,
-	description,
-}: LatestStatus): FinalStatus | undefined {
-	const seconds = / in (\d+)s/.exec(description)?.[1];
-	const duration = seconds === undefined ? undefined : Number(seconds);
-	if (state === "success")
-		return description === "no matching changes"
-			? { status: "path-skipped" }
-			: { status: "passed", duration };
-	if (state !== "failure") return;
-	const blocked = /^not run; depends on (.+)$/.exec(description)?.[1];
-	if (blocked) return { status: "blocked", blockedOn: blocked.split(", ") };
-	if (description.startsWith("failed")) {
-		const exit = /\(exit (\d+)\)$/.exec(description)?.[1];
-		return {
-			status: "failed",
-			duration,
-			code: exit === undefined ? undefined : Number(exit),
-			timedOut: description.endsWith("(timeout)"),
-		};
-	}
+export function checkStatus(name: string, outcome: CheckOutcome): StatusPost {
+	if (outcome.status === "timed-out" && !outcome.incomplete)
+		return failedStatus(name, Math.round(outcome.durationMs / 1000), "timeout");
+	const state =
+		outcome.status === "passed" || outcome.status === "path-skipped"
+			? "success"
+			: checkCompleted(outcome)
+				? "failure"
+				: "error";
+	return {
+		context: statusContext(name),
+		state,
+		description: describeCheck(outcome),
+	};
 }

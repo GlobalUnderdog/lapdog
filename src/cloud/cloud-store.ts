@@ -1,5 +1,4 @@
-import { type RunRecord, runResultPost } from "../core/run-record.js";
-import { statusContext } from "../core/status.js";
+import type { RunRecord } from "../core/run-record.js";
 import type {
 	CommitRecords,
 	ScreenStory,
@@ -112,11 +111,7 @@ export class CloudStore implements Store {
 				name: c.name,
 				createdAt: c.createdAt,
 				uploader: c.uploader ?? undefined,
-				post: {
-					context: statusContext(c.name),
-					state: c.state,
-					description: c.description,
-				},
+				outcome: c.outcome,
 			};
 		});
 
@@ -140,7 +135,6 @@ export class CloudStore implements Store {
 				id,
 				name: r.name,
 				record,
-				post: runResultPost(record),
 				hasLog: r.log.status === "ready",
 			};
 		});
@@ -309,7 +303,7 @@ export class CloudStore implements Store {
 	async writeChecks(
 		input: WriteChecksInput & { localPaths?: ReadonlyMap<string, string> },
 	): Promise<WriteChecksResult> {
-		if (input.noUpload || input.posts.length === 0) {
+		if (input.noUpload || input.checks.length === 0) {
 			return {};
 		}
 		let repo = input.repo;
@@ -325,7 +319,7 @@ export class CloudStore implements Store {
 				repo,
 				sha: input.sha,
 				branch,
-				posts: input.posts,
+				checks: input.checks,
 				logs: input.logs.map((entry) => ({
 					check: { name: entry.name },
 					log: entry.log,

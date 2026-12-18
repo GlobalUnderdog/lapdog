@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import type { CheckOutcome } from "../core/outcomes.js";
+import type { StoredCheck } from "../core/store.js";
 import { ConfigSchema } from "../lib/check-config.js";
 import { planRun } from "./plan.js";
 
@@ -97,8 +99,8 @@ test.each([
 		force: scenario.force ?? false,
 		latest: new Map(
 			scenario.passed?.map((name) => [
-				`lapdog/${name}`,
-				{ state: "success", description: "passed in 1s" },
+				name,
+				{ name, outcome: { status: "passed", durationMs: 1000 } },
 			]),
 		),
 		changed: scenario.changed,
@@ -118,51 +120,58 @@ test.each([
 	).toEqual(scenario.pathSkipped ?? []);
 });
 
-test.each([
-	["failure", "failed in 2s (exit 17)", "failed"],
-	["failure", "failed in 3s (timeout)", "failed"],
-	["success", "no matching changes", "path-skipped"],
-	["failure", "unrecognized", undefined],
-	["pending", "running…", undefined],
-	["error", "interrupted", undefined],
-] as const)("reuses %s %s only when final", (state, description, expected) => {
+test.each<CheckOutcome>([
+	{ status: "failed", durationMs: 2000, exitCode: 17 },
+	{ status: "timed-out", durationMs: 3000, incomplete: false },
+	{ status: "timed-out", durationMs: 3000, incomplete: true },
+	{ status: "path-skipped" },
+	{ status: "error", durationMs: 1000, reason: "act exited without a result" },
+])("reuses $status only when final", (outcome) => {
+	const expected =
+		outcome.status !== "error" &&
+		(outcome.status !== "timed-out" || !outcome.incomplete);
 	const plan = planRun(checks, {
 		only: ["lint"],
 		force: false,
 		changed: [],
-		latest: new Map([["lapdog/lint", { state, description }]]),
+		latest: new Map([["lint", { name: "lint", outcome }]]),
 	});
 	if (expected)
 		expect(plan.skipped[0]).toMatchObject({
 			status: "reused",
-			outcome: { status: expected },
+			stored: { outcome },
 		});
 	else expect(plan.skipped).toEqual([]);
 	expect(plan.run.map(({ name }) => name)).toEqual(expected ? [] : ["lint"]);
 });
 
 test.each([
-	["failure", "failed in 1s (exit 1)", []],
-	["success", "passed in 1s", ["app", "bundle", "compile"]],
-	["pending", "running…", ["app", "bundle", "compile"]],
+	[{ status: "failed", durationMs: 1000, exitCode: 1 }, []],
+	[{ status: "timed-out", durationMs: 1000, incomplete: false }, []],
+	[{ status: "passed", durationMs: 1000 }, ["app", "bundle", "compile"]],
+	[undefined, ["app", "bundle", "compile"]],
 ] as const)(
 	"reconsiders a chain of blocked Checks when the root is %s",
-	(state, description, run) => {
+	(outcome, run) => {
+		const latest = new Map<string, StoredCheck>([
+			[
+				"app",
+				{ name: "app", outcome: { status: "blocked", blockedOn: ["bundle"] } },
+			],
+			[
+				"bundle",
+				{
+					name: "bundle",
+					outcome: { status: "blocked", blockedOn: ["compile"] },
+				},
+			],
+		]);
+		if (outcome) latest.set("compile", { name: "compile", outcome });
 		const plan = planRun(checks, {
 			only: ["app"],
 			force: false,
 			changed: undefined,
-			latest: new Map([
-				[
-					"lapdog/app",
-					{ state: "failure", description: "not run; depends on bundle" },
-				],
-				[
-					"lapdog/bundle",
-					{ state: "failure", description: "not run; depends on compile" },
-				],
-				["lapdog/compile", { state, description }],
-			]),
+			latest,
 		});
 		expect(plan.run.map(({ name }) => name)).toEqual(run);
 		expect(plan.skipped).toHaveLength(3 - run.length);
@@ -175,7 +184,7 @@ test("force keeps an existing path-skipped result when the filter still excludes
 		force: true,
 		changed: [],
 		latest: new Map([
-			["lapdog/docs", { state: "success", description: "no matching changes" }],
+			["docs", { name: "docs", outcome: { status: "path-skipped" } }],
 		]),
 	});
 	expect(plan.run).toEqual([]);

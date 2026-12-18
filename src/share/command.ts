@@ -5,6 +5,7 @@ import { CloudStore } from "../cloud/cloud-store.js";
 import { RepoSchema, ShaSchema } from "../cloud/contract.js";
 import { SHA256_SKIP_WARNING } from "../cloud/upload-run.js";
 import { renderShareMarkdown, type ShareBadgeRecord } from "../core/comment.js";
+import type { CheckRecord } from "../core/store.js";
 import { resolveApiUrl, resolveToken } from "../lib/auth-store.js";
 import { headBranch, resolveCommit } from "../lib/clis/git.js";
 import { repoSlug } from "../lib/git.js";
@@ -73,14 +74,11 @@ function buildBadgeRecords({
 		checks: ReadonlyArray<{
 			name: string;
 			runId: string;
-			state: "success" | "failure" | "error";
+			outcome: CheckRecord["outcome"];
 		}>;
 		screens: { id: string; changedCount: number } | null;
 	};
-	checks: ReadonlyArray<{
-		name: string;
-		post: { state: string };
-	}>;
+	checks: readonly CheckRecord[];
 	uploadedRunId?: string;
 	screens?: { results: ReadonlyArray<unknown> };
 	uploadedScreensId?: string;
@@ -91,23 +89,17 @@ function buildBadgeRecords({
 			kind: "check",
 			name: c.name,
 			runId: c.runId,
-			state: c.state,
+			outcome: c.outcome,
 		});
 	}
 	if (uploadedRunId) {
 		for (const c of checks) {
-			if (
-				c.post.state === "success" ||
-				c.post.state === "failure" ||
-				c.post.state === "error"
-			) {
-				checkRecords.set(c.name, {
-					kind: "check",
-					name: c.name,
-					runId: uploadedRunId,
-					state: c.post.state,
-				});
-			}
+			checkRecords.set(c.name, {
+				kind: "check",
+				name: c.name,
+				runId: uploadedRunId,
+				outcome: c.outcome,
+			});
 		}
 	}
 	const records: ShareBadgeRecord[] = [...checkRecords.entries()]
@@ -276,7 +268,7 @@ export async function publish({
 				repo,
 				branch,
 				sha: commit,
-				posts: checks.map((c) => c.post),
+				checks,
 				logs,
 			});
 			uploadedRunId = res.id;

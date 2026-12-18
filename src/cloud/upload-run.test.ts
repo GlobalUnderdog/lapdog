@@ -162,8 +162,6 @@ describe("uploadRun", () => {
 			name: "migrate",
 			argv: ["pnpm", "db:migrate", "--dry-run"],
 			cwd: "apps/cloud",
-			state: "success",
-			description: "passed in 12s",
 			outcome: "passed",
 			exitCode: 0,
 			durationMs: 12000,

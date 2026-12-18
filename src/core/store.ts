@@ -1,20 +1,22 @@
 import type { Attachment } from "./attachment.js";
+import type { CheckOutcome } from "./outcomes.js";
 import type { RunRecord } from "./run-record.js";
-import type { StatusPost } from "./status.js";
 
 export type StoredRun = {
 	id: string;
 	name: string;
 	record: RunRecord;
-	post: StatusPost;
 	hasLog: boolean;
 };
 
-export type StoredCheck = {
+export type CheckRecord = {
+	name: string;
+	outcome: CheckOutcome;
+};
+
+export type StoredCheck = CheckRecord & {
 	createdAt?: string;
 	uploader?: string;
-	name: string;
-	post: StatusPost;
 };
 
 export type StoredNotRun = {
@@ -72,7 +74,7 @@ export type WriteChecksInput = {
 	sha: string;
 	repo?: string;
 	branch?: string;
-	posts: StatusPost[];
+	checks: CheckRecord[];
 	logs: Array<{ name: string; log?: string }>;
 	notRun?: {
 		workflowFile: string;

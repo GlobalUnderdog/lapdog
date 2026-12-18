@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
 import { type AnySQLiteColumn, integer, text } from "drizzle-orm/sqlite-core";
 
+import type { CheckOutcome, RunOutcome } from "../core/outcomes.js";
+
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 const now = sql`(cast(unixepoch('subsec') * 1000 as integer))`;
-const statusStates = ["success", "failure", "error", "pending"] as const;
 
 export const artifactColumns = () => ({
 	id: text("id").primaryKey(),
@@ -30,8 +31,7 @@ export const checkResultColumns = (refs: {
 		.notNull()
 		.references(refs.checkRun, { onDelete: "cascade" }),
 	name: text("name").notNull(),
-	state: text("state", { enum: statusStates }).notNull(),
-	description: text("description").notNull(),
+	outcome: text("outcome", { mode: "json" }).$type<CheckOutcome>().notNull(),
 	logArtifactId: text("log_artifact_id").references(refs.artifact, {
 		onDelete: "set null",
 	}),
@@ -73,13 +73,9 @@ export const commandRunColumns = (refs: {
 	name: text("name").notNull(),
 	argv: text("argv", { mode: "json" }).$type<string[]>().notNull(),
 	cwd: text("cwd").notNull(),
-	state: text("state", { enum: statusStates }).notNull(),
-	description: text("description").notNull(),
-	outcome: text("outcome", {
-		enum: ["passed", "failed", "timed-out"],
-	}),
+	outcome: text("outcome").$type<RunOutcome>().notNull(),
 	exitCode: integer("exit_code"),
-	durationMs: integer("duration_ms"),
+	durationMs: integer("duration_ms").notNull(),
 	startedAt: timestamp("started_at").notNull(),
 	logArtifactId: text("log_artifact_id").references(refs.artifact, {
 		onDelete: "set null",

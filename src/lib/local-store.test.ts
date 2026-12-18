@@ -113,11 +113,10 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 
 	await store.writeChecks({
 		sha: sha1,
-		posts: [
+		checks: [
 			{
-				context: "lapdog/ci.yml/test",
-				state: "failure",
-				description: "failed in 3s (exit 1)",
+				name: "ci.yml/test",
+				outcome: { status: "failed", durationMs: 3000, exitCode: 1 },
 			},
 		],
 		logs: [{ name: "ci.yml/test", log: "boom\n" }],
@@ -155,11 +154,7 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 		{
 			createdAt: expect.stringMatching(/^\d{4}-.*Z$/),
 			name: "ci.yml/test",
-			post: {
-				context: "lapdog/ci.yml/test",
-				state: "failure",
-				description: "failed in 3s (exit 1)",
-			},
+			outcome: { status: "failed", durationMs: 3000, exitCode: 1 },
 		},
 	]);
 	expect(commit.notRun).toEqual([{ job: "deploy", reason: "needs secrets" }]);
@@ -200,15 +195,17 @@ test("worktrees keep history and select the latest result per check and workflow
 	const b = new LocalStore({ gitDir: folder(), commonDir });
 	const entry = { job: "deploy", reason: "needs secrets" };
 	const first = {
-		context: "lapdog/ci.yml/unit",
-		state: "failure" as const,
-		description: "first",
+		name: "ci.yml/unit",
+		outcome: { status: "failed" as const, durationMs: 0, exitCode: 1 },
 	};
-	const second = { ...first, state: "success" as const, description: "second" };
-	const lint = { ...first, context: "lapdog/lint" };
+	const second = {
+		...first,
+		outcome: { status: "passed" as const, durationMs: 2000 },
+	};
+	const lint = { ...first, name: "lint" };
 	await a.writeChecks({
 		sha: sha1,
-		posts: [first, lint],
+		checks: [first, lint],
 		logs: [{ name: "ci.yml/unit", log: "failed" }],
 		notRun: { workflowFile: "ci.yml", entries: [entry] },
 	});
@@ -216,7 +213,7 @@ test("worktrees keep history and select the latest result per check and workflow
 	expect(await b.readCheckLog(sha1, "ci.yml/unit")).toBe("failed");
 	await b.writeChecks({
 		sha: sha1,
-		posts: [],
+		checks: [],
 		logs: [],
 		notRun: {
 			workflowFile: "other.yml",
@@ -225,14 +222,14 @@ test("worktrees keep history and select the latest result per check and workflow
 	});
 	await b.writeChecks({
 		sha: sha1,
-		posts: [second],
+		checks: [second],
 		logs: [{ name: "ci.yml/unit", log: "ok" }],
 		notRun: { workflowFile: "ci.yml", entries: [] },
 	});
 	expect(await a.listChecks(sha1)).toEqual({
 		checks: [
-			{ name: "ci.yml/unit", post: second, createdAt: expect.any(String) },
-			{ name: "lint", post: lint, createdAt: expect.any(String) },
+			{ ...second, createdAt: expect.any(String) },
+			{ ...lint, createdAt: expect.any(String) },
 		],
 		notRun: [{ ...entry, job: "other" }],
 	});
@@ -248,7 +245,7 @@ test("worktrees keep history and select the latest result per check and workflow
 	expect(path).not.toBe(oldPath);
 	rmSync(path);
 	expect(await a.readCheckLog(sha1, "ci.yml/unit")).toBeUndefined();
-	await db.$client.execute("update check_result set state='invalid'");
+	await db.$client.execute("update check_result set outcome='{}'");
 	await expect(a.listChecks(sha1)).rejects.toThrow();
 	db.$client.close();
 	await Promise.all([a.close(), b.close()]);
@@ -258,15 +255,14 @@ test("concurrent initial writes migrate once and failed batches roll back all ro
 	const gitDir = folder();
 	const stores = [new LocalStore({ gitDir }), new LocalStore({ gitDir })];
 	const post = {
-		context: "lapdog/unit",
-		state: "success" as const,
-		description: "ok",
+		name: "unit",
+		outcome: { status: "passed" as const, durationMs: 0 },
 	};
 	await Promise.all(
 		stores.map((store, i) =>
 			store.writeChecks({
 				sha: sha1,
-				posts: [{ ...post, context: `lapdog/unit${i}` }],
+				checks: [{ ...post, name: `unit${i}` }],
 				logs: [],
 			}),
 		),
@@ -274,7 +270,7 @@ test("concurrent initial writes migrate once and failed batches roll back all ro
 	await expect(
 		stores[0].writeChecks({
 			sha: sha1,
-			posts: [post, post],
+			checks: [post, post],
 			logs: [{ name: "unit", log: "rollback" }],
 		}),
 	).rejects.toThrow();
@@ -305,22 +301,17 @@ test("refuses a database migrated by a newer lapdog", async () => {
 test("a later write wins when two runs share a millisecond", async () => {
 	const gitDir = folder();
 	const store = new LocalStore({ gitDir });
-	const post = (description: string) => ({
-		context: "lapdog/unit",
-		state: "success" as const,
-		description,
-	});
-	for (const description of ["first", "second", "third"])
+	for (const durationMs of [1000, 2000, 3000])
 		await store.writeChecks({
 			sha: sha1,
-			posts: [post(description)],
+			checks: [{ name: "unit", outcome: { status: "passed", durationMs } }],
 			logs: [],
 		});
 	const db = await openDatabase(join(gitDir, "lapdog"));
 	await db.$client.execute("update check_run set created_at = 1");
 	db.$client.close();
-	expect(
-		(await store.listChecks(sha1)).checks.map((c) => c.post.description),
-	).toEqual(["third"]);
+	expect((await store.listChecks(sha1)).checks.map((c) => c.outcome)).toEqual([
+		{ status: "passed", durationMs: 3000 },
+	]);
 	await store.close();
 });

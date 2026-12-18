@@ -1,3 +1,4 @@
+import type { CheckRecord } from "../core/store.js";
 import type { CreateChecksInput } from "./contract.js";
 import {
 	prepareLogForUpload,
@@ -6,12 +7,6 @@ import {
 	resolveUploadContext,
 	type UploadDeps,
 } from "./upload-transport.js";
-
-export interface UploadPostInput {
-	context: string;
-	state: "pending" | "success" | "failure" | "error";
-	description: string;
-}
 
 export interface UploadLogInput {
 	check: { name: string };
@@ -23,14 +18,14 @@ export interface UploadChecksParams {
 	repo: string;
 	sha: string;
 	branch: string;
-	posts: UploadPostInput[];
+	checks: CheckRecord[];
 	logs: UploadLogInput[];
 	notRun?: CreateChecksInput["notRun"];
 	noUpload?: boolean;
 }
 
 function buildUploadChecks(
-	posts: UploadPostInput[],
+	records: CheckRecord[],
 	logs: UploadLogInput[],
 	maxLogBytes: number,
 ): {
@@ -44,18 +39,10 @@ function buildUploadChecks(
 
 	const preparedLogs = new Map<string, Uint8Array>();
 	const checks: CreateChecksInput["checks"] = [];
-	for (const post of posts) {
-		if (post.state === "pending") {
-			continue;
-		}
-		const name = post.context.replace(/^lapdog\//, "");
-		const rawLog = logsByName.get(name);
+	for (const record of records) {
+		const rawLog = logsByName.get(record.name);
 		if (rawLog === undefined) {
-			checks.push({
-				name,
-				state: post.state,
-				description: post.description,
-			});
+			checks.push(record);
 		} else {
 			const localPath = rawLog.localPath ?? "the Local Store";
 			const bytes = prepareLogForUpload(
@@ -63,13 +50,8 @@ function buildUploadChecks(
 				localPath,
 				maxLogBytes,
 			);
-			preparedLogs.set(name, bytes);
-			checks.push({
-				name,
-				state: post.state,
-				description: post.description,
-				logBytes: bytes.byteLength,
-			});
+			preparedLogs.set(record.name, bytes);
+			checks.push({ ...record, logBytes: bytes.byteLength });
 		}
 	}
 
@@ -80,7 +62,7 @@ export async function uploadChecks(
 	params: UploadChecksParams,
 	deps: UploadDeps = {},
 ): Promise<{ id: string; url: string } | undefined> {
-	if (params.noUpload || params.posts.length === 0) {
+	if (params.noUpload || params.checks.length === 0) {
 		return;
 	}
 
@@ -105,7 +87,7 @@ export async function uploadChecks(
 		paths.length > 0 ? `local logs: ${paths.join(", ")}` : undefined;
 
 	const { checks, preparedLogs } = buildUploadChecks(
-		params.posts,
+		params.checks,
 		params.logs,
 		maxLogBytes,
 	);

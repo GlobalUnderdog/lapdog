@@ -122,11 +122,10 @@ describe("CLIStore", () => {
 
 		const checksInput = {
 			sha,
-			posts: [
+			checks: [
 				{
-					context: "lapdog/lint",
-					state: "success" as const,
-					description: "passed in 1s",
+					name: "lint",
+					outcome: { status: "passed" as const, durationMs: 1000 },
 				},
 			],
 			logs: [{ name: "lint", log: "ok" }],
@@ -170,9 +169,9 @@ describe("CLIStore", () => {
 			id: "local-run-1",
 			uploadError: "network down",
 		});
-		expect(await store.writeChecks({ sha, posts: [], logs: [] })).toMatchObject(
-			{ id: "local", uploadError: "offline" },
-		);
+		expect(
+			await store.writeChecks({ sha, checks: [], logs: [] }),
+		).toMatchObject({ id: "local", uploadError: "offline" });
 	});
 
 	it("skips cloud write when noUpload is true", async () => {
@@ -189,7 +188,7 @@ describe("CLIStore", () => {
 		});
 
 		await store.writeRun({ record: runRecord, files: [], noUpload: true });
-		await store.writeChecks({ sha, posts: [], logs: [], noUpload: true });
+		await store.writeChecks({ sha, checks: [], logs: [], noUpload: true });
 		await store.writeScreens({
 			baseSha: "b".repeat(40),
 			headSha: sha,

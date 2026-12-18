@@ -1,3 +1,4 @@
+import { type CheckOutcome, outcomeLabel } from "./outcomes.js";
 export const LAPDOG_COMMENT_MARKER = "<!-- lapdog -->";
 
 export const MAX_COMMENT_CHARS = 65_000;
@@ -208,7 +209,7 @@ export type ShareBadgeRecord =
 			kind: "check";
 			name: string;
 			runId: string;
-			state: "success" | "failure" | "error";
+			outcome: CheckOutcome;
 	  }
 	| {
 			kind: "screens";
@@ -233,7 +234,7 @@ export function renderShareMarkdown({
 	const base = shareUrl.replace(/\/+$/, "");
 	const badges = records.map((record) => {
 		if (record.kind === "check") {
-			const outcome = record.state === "success" ? "passed" : "failed";
+			const outcome = outcomeLabel(record.outcome.status);
 			const alt = `${record.name} ${outcome} on ${repo} ${sha7}`;
 			const img = `${base}/b/c~${record.runId}~${record.name}.svg`;
 			const link = `${base}#${record.name}`;

@@ -440,9 +440,10 @@
 											"*",
 											"**/*",
 											"!drizzle-orm",
-											"!drizzle-orm/sqlite-core"
+											"!drizzle-orm/sqlite-core",
+											"!../core/outcomes.js"
 										],
-										"message": "Shared columns may import only Drizzle SQL and SQLite declarations."
+										"message": "Shared columns may import only Drizzle declarations and shared outcome types."
 									}
 								]
 							}

@@ -1,6 +1,7 @@
 import type { Store } from "../core/store.js";
 import { elapsedSince } from "../lib/elapsed.js";
 import type { Result } from "./checks.js";
+import { checkOutcome } from "./outcome.js";
 import type { NotRunJob } from "./workflow-scan.js";
 
 export function printCheckResults(
@@ -11,24 +12,20 @@ export function printCheckResults(
 ): void {
 	for (const result of results) {
 		const name = result.check.name.padEnd(width);
-		const final = result.status === "reused" ? result.outcome : result;
+		const final =
+			result.status === "reused" ? result.stored.outcome : checkOutcome(result);
 		const details: string[] = [];
 		let label: string = final.status;
 		if (final.status === "path-skipped") {
 			label = "skipped";
 			details.push("no matching changes");
 		} else if (final.status === "blocked") {
-			details.push(`depends on ${final.blockedOn?.join(", ")}`);
+			details.push(`depends on ${final.blockedOn.join(", ")}`);
 		} else {
-			if (final.duration !== undefined)
-				label = `${label.padEnd(7)}  ${final.duration}s`;
-			if (final.status === "failed") {
-				if (final.timedOut) details.push("timeout");
-				else if (final.code !== undefined) details.push(`exit ${final.code}`);
-			} else if (final.status === "error") {
-				if (final.timedOut) details.push("timeout");
-				else if (final.errorReason) details.push(final.errorReason);
-			}
+			label = `${label.padEnd(7)}  ${Math.round(final.durationMs / 1000)}s`;
+			if (final.status === "failed" && final.exitCode !== null)
+				details.push(`exit ${final.exitCode}`);
+			if (final.status === "error") details.push(final.reason);
 		}
 		if (result.status === "reused") details.push(reuseNote(result, now));
 		console.log(
@@ -44,9 +41,9 @@ function reuseNote(
 	result: Extract<Result, { status: "reused" }>,
 	now: Date,
 ): string {
-	if (result.outcome.status === "blocked") return "reused";
+	if (result.stored.outcome.status === "blocked") return "reused";
 	const age = elapsedSince(result.stored.createdAt, now);
-	const author = result.stored.creator && `by ${result.stored.creator}`;
+	const author = result.stored.uploader && `by ${result.stored.uploader}`;
 	const provenance = [age, author].filter(Boolean).join(" ");
 	return provenance ? `reused, ${provenance}` : "reused";
 }
@@ -64,8 +61,9 @@ export async function printFailurePreviews(
 ): Promise<void> {
 	for (const result of results) {
 		const reused = result.status === "reused";
-		const status = reused ? result.outcome.status : result.status;
-		if (status !== "failed" && status !== "error") continue;
+		const status = reused ? result.stored.outcome.status : result.status;
+		if (status !== "failed" && status !== "error" && status !== "timed-out")
+			continue;
 		const log = reused
 			? await store.readCheckLog(sha, result.check.name).catch(() => undefined)
 			: result.log;

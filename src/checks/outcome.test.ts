@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { checkStatus } from "../core/status.js";
 import { ConfigSchema } from "../lib/check-config.js";
 import type { PostedResult } from "./checks.js";
 import { outcome, postingOutcome, shutdownPosts } from "./outcome.js";
@@ -38,6 +39,13 @@ test.each([
 		exitCode: 1,
 	},
 	{
+		rule: "an incomplete workflow timeout posts an error",
+		result: { status: "error", timedOut: true },
+		state: "error",
+		description: "timed out in 2s",
+		exitCode: 1,
+	},
+	{
 		rule: "a blocked Check posts every direct blocker as a failure",
 		result: { status: "blocked", blockedOn: ["lint", "docs"] },
 		state: "failure",
@@ -63,7 +71,9 @@ test.each([
 		sha,
 	);
 
-	expect(report.posts).toEqual([
+	expect(
+		report.checks.map(({ name, outcome }) => checkStatus(name, outcome)),
+	).toEqual([
 		{
 			context: "lapdog/build",
 			state: scenario.state,
@@ -78,14 +88,19 @@ test("an all-already-passed selection has a zero-run message and no posts", () =
 		only: ["lint"],
 		force: false,
 		latest: new Map([
-			["lapdog/lint", { state: "success", description: "passed in 1s" }],
+			[
+				"lint",
+				{ name: "lint", outcome: { status: "passed", durationMs: 1000 } },
+			],
 		]),
 		changed: [],
 	});
 
 	const report = outcome(plan, [], sha);
 
-	expect(report.posts).toEqual([]);
+	expect(
+		report.checks.map(({ name, outcome }) => checkStatus(name, outcome)),
+	).toEqual([]);
 	expect(report.message).toBe(
 		"0 Checks run on abcdef1; 1 passed. --force runs them again",
 	);
@@ -102,7 +117,9 @@ test("an all-path-skipped selection posts success without the zero-run message",
 
 	const report = outcome(plan, [], sha);
 
-	expect(report.posts).toEqual([
+	expect(
+		report.checks.map(({ name, outcome }) => checkStatus(name, outcome)),
+	).toEqual([
 		{
 			context: "lapdog/docs",
 			state: "success",
@@ -133,10 +150,10 @@ test("the report uses config order and posts path skips before completed Checks"
 		"lint",
 		"docs",
 	]);
-	expect(report.posts.map((post) => post.context)).toEqual([
-		"lapdog/docs",
-		"lapdog/build",
-		"lapdog/lint",
+	expect(report.checks.map((check) => check.name)).toEqual([
+		"docs",
+		"build",
+		"lint",
 	]);
 	expect(
 		postingOutcome(report, "sam/parser", sha, {
@@ -244,7 +261,7 @@ test("not-run jobs appear in postingOutcome summary without posting Commit Statu
 		sha,
 		notRun,
 	);
-	expect(report.posts).toHaveLength(1);
+	expect(report.checks).toHaveLength(1);
 	expect(report.exitCode).toBe(0);
 	expect(report.notRunCount).toBe(2);
 	expect(
@@ -269,7 +286,9 @@ test("workflow with only not-run jobs exits 0 with no Commit Statuses", () => {
 	const report = outcome(plan, [], sha, [
 		{ job: "ci.yml/mac", jobId: "mac", reason: "runs-on macos-latest" },
 	]);
-	expect(report.posts).toEqual([]);
+	expect(
+		report.checks.map(({ name, outcome }) => checkStatus(name, outcome)),
+	).toEqual([]);
 	expect(report.exitCode).toBe(0);
 	expect(report.message).toBe("0 Checks run on abcdef1; 1 not run");
 });

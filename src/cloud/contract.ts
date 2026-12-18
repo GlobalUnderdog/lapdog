@@ -1,8 +1,13 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
+import {
+	CheckOutcomeSchema,
+	DurationSchema,
+	ExitCodeSchema,
+	RunOutcomeSchema,
+} from "../core/outcomes.js";
 
 export const MAX_LOG_BYTES = 10 * 1024 * 1024;
-export const LOG_TTL_DAYS = 30;
 export const CHECK_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const WORKFLOW_CHECK_NAME_PATTERN =
 	/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)?$/;
@@ -31,10 +36,6 @@ export const RepoSchema = z
 export const ShaSchema = z
 	.string()
 	.regex(/^[0-9a-f]{40}$/, "Commit SHA must be a 40-character hex string");
-
-const RunStateSchema = z.enum(["success", "failure"]);
-export const CheckStateSchema = RunStateSchema.or(z.literal("error"));
-export const RunOutcomeSchema = z.enum(["passed", "failed", "timed-out"]);
 
 export const NotRunInputSchema = z.object({
 	workflowFile: z.string().min(1),
@@ -69,11 +70,9 @@ export const CreateRunInputSchema = z.object({
 	name: CheckNameSchema,
 	argv: z.array(z.string()).min(1),
 	cwd: RelativeCwdSchema,
-	state: RunStateSchema,
-	description: z.string(),
-	outcome: RunOutcomeSchema.optional(),
-	exitCode: z.number().int().nullable().optional(),
-	durationMs: z.number().int().nonnegative().optional(),
+	outcome: RunOutcomeSchema,
+	exitCode: ExitCodeSchema,
+	durationMs: DurationSchema,
 	startedAt: z.iso.datetime(),
 	localId: z.string().min(1),
 	logBytes: z.number().int().nonnegative().optional(),
@@ -95,8 +94,7 @@ export type FinalizeRunOutput = z.infer<typeof FinalizeRunOutputSchema>;
 
 export const CreateCheckSchema = z.object({
 	name: WorkflowCheckNameSchema,
-	state: CheckStateSchema,
-	description: z.string(),
+	outcome: CheckOutcomeSchema,
 	logBytes: z.number().int().nonnegative().optional(),
 });
 
@@ -148,7 +146,6 @@ const base = oc.errors({
 });
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export const ARTIFACT_TTL_DAYS = 30;
 export const variants = ["before", "after", "diff"] as const;
 export const VariantSchema = z.enum(variants);
 export type Variant = z.infer<typeof VariantSchema>;
@@ -197,14 +194,14 @@ const ShareSchema = z.object({
 const PresentCheckSchema = z.object({
 	name: z.string(),
 	runId: z.string(),
-	state: CheckStateSchema,
-	description: z.string(),
+	outcome: CheckOutcomeSchema,
 });
 const PresentRunSchema = z.object({
 	name: z.string(),
 	localId: z.string(),
-	state: RunStateSchema,
-	description: z.string(),
+	outcome: RunOutcomeSchema,
+	exitCode: ExitCodeSchema,
+	durationMs: DurationSchema,
 });
 const PresentScreensSchema = z.object({
 	id: z.string(),
@@ -227,8 +224,7 @@ export const CommitRecordsOutputSchema = z.object({
 			createdAt: z.iso.datetime(),
 			uploader: z.string().nullable(),
 			name: z.string(),
-			state: CheckStateSchema,
-			description: z.string(),
+			outcome: CheckOutcomeSchema,
 			log: CloudLogReadSchema,
 		}),
 	),
@@ -245,11 +241,9 @@ export const CommitRecordsOutputSchema = z.object({
 			name: z.string(),
 			argv: z.array(z.string()).min(1),
 			cwd: z.string(),
-			state: RunStateSchema,
-			description: z.string(),
 			outcome: RunOutcomeSchema,
-			exitCode: z.number().int().nullable(),
-			durationMs: z.number().int().nonnegative(),
+			exitCode: ExitCodeSchema,
+			durationMs: DurationSchema,
 			startedAt: z.iso.datetime(),
 			log: CloudLogReadSchema,
 		}),

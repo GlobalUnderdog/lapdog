@@ -1,9 +1,6 @@
 import picomatch from "picomatch";
-import {
-	type LatestStatus,
-	parseFinalStatus,
-	statusContext,
-} from "../core/status.js";
+import { checkCompleted } from "../core/outcomes.js";
+import type { StoredCheck } from "../core/store.js";
 import type { Check } from "../lib/check-config.js";
 import type { Result } from "./checks.js";
 
@@ -16,7 +13,7 @@ export type Plan = {
 type PlanOptions = {
 	only?: readonly string[];
 	force: boolean;
-	latest: ReadonlyMap<string, LatestStatus>;
+	latest: ReadonlyMap<string, StoredCheck>;
 	changed: readonly string[] | undefined;
 };
 
@@ -64,9 +61,8 @@ export function planRun(checks: Check[], options: PlanOptions): Plan {
 
 	const { changed, force, latest } = options;
 	const previous = (name: string) => {
-		const stored = latest.get(statusContext(name));
-		const outcome = stored && parseFinalStatus(stored);
-		return stored && outcome ? { stored, outcome } : undefined;
+		const stored = latest.get(name);
+		return stored && checkCompleted(stored.outcome) ? stored : undefined;
 	};
 	const pathSkipped = (check: Check) =>
 		check.run_if_changed &&
@@ -83,7 +79,9 @@ export function planRun(checks: Check[], options: PlanOptions): Plan {
 		const filtered = pathSkipped(check) ?? false;
 		const stillBlocked = blockers?.every((name) => {
 			const status = previous(name)?.outcome.status;
-			return status === "failed" || status === "blocked";
+			return (
+				status === "failed" || status === "timed-out" || status === "blocked"
+			);
 		});
 
 		if (
@@ -91,7 +89,7 @@ export function planRun(checks: Check[], options: PlanOptions): Plan {
 			((!force && (!blockers || stillBlocked)) ||
 				(filtered && prior.outcome.status === "path-skipped"))
 		) {
-			skipped.set(check.name, { check, status: "reused", ...prior });
+			skipped.set(check.name, { check, status: "reused", stored: prior });
 			if (blockers)
 				blockedCandidates.set(check, { dependencies: blockers, filtered });
 		} else if (filtered) {
