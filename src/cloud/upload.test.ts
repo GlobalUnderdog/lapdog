@@ -87,18 +87,20 @@ describe("uploadChecks", () => {
 		],
 	};
 
-	test("sends nothing when there is no token", async () => {
+	test("throws not_authenticated when there is no token", async () => {
 		const fetchImpl = vi.fn<FetchLike>();
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadChecks(baseParams, {
-			apiUrl: "https://cloud.test",
-			resolveToken: async () => null,
-			fetchImpl,
-			stdout,
-			stderr,
-		});
+		await expect(
+			uploadChecks(baseParams, {
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => null,
+				fetchImpl,
+				stdout,
+				stderr,
+			}),
+		).rejects.toMatchObject({ code: "not_authenticated" });
 
 		expect(fetchImpl).not.toHaveBeenCalled();
 		expect(stdout).not.toHaveBeenCalled();
@@ -155,8 +157,8 @@ describe("uploadChecks", () => {
 					id: "run_123",
 					url: "https://cloud.test/checks/run_123",
 					uploads: [
-						{ check: "lint", uploadUrl: "https://blob.test/put/lint" },
-						{ check: "unit", uploadUrl: "https://blob.test/put/unit" },
+						{ attachmentKey: "lint", uploadUrl: "https://blob.test/put/lint" },
+						{ attachmentKey: "unit", uploadUrl: "https://blob.test/put/unit" },
 					],
 				});
 			}
@@ -227,7 +229,7 @@ describe("uploadChecks", () => {
 		);
 	});
 
-	test("continues after a failed PUT, calls finalize, and warns about missing logs", async () => {
+	test("continues after a failed PUT, calls finalize, and throws partial_upload", async () => {
 		let finalizedCalled = false;
 		const putUrls: string[] = [];
 
@@ -239,8 +241,14 @@ describe("uploadChecks", () => {
 						id: "run_456",
 						url: "https://cloud.test/checks/run_456",
 						uploads: [
-							{ check: "lint", uploadUrl: "https://blob.test/put/lint" },
-							{ check: "unit", uploadUrl: "https://blob.test/put/unit" },
+							{
+								attachmentKey: "lint",
+								uploadUrl: "https://blob.test/put/lint",
+							},
+							{
+								attachmentKey: "unit",
+								uploadUrl: "https://blob.test/put/unit",
+							},
 						],
 					}),
 				);
@@ -263,12 +271,21 @@ describe("uploadChecks", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadChecks(baseParams, {
-			apiUrl: "https://cloud.test",
-			resolveToken: async () => ({ token: "tok_secret", source: "store" }),
-			fetchImpl,
-			stdout,
-			stderr,
+		await expect(
+			uploadChecks(baseParams, {
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => ({ token: "tok_secret", source: "store" }),
+				fetchImpl,
+				stdout,
+				stderr,
+			}),
+		).rejects.toMatchObject({
+			code: "partial_upload",
+			recordId: "run_456",
+			recordUrl: "https://cloud.test/checks/run_456",
+			missing: ["lint"],
+			message:
+				"could not upload logs for lint; local logs: .git/lapdog/attachments/checks/example/lint.log",
 		});
 
 		expect(putUrls).toEqual([
@@ -276,9 +293,6 @@ describe("uploadChecks", () => {
 			"https://blob.test/put/unit",
 		]);
 		expect(finalizedCalled).toBe(true);
-		expect(stderr).toHaveBeenCalledWith(
-			`warning: could not upload logs for lint; local logs: .git/lapdog/attachments/checks/example/lint.log`,
-		);
 		expect(stdout).toHaveBeenCalledWith(
 			"uploaded 1 log: https://cloud.test/checks/run_456",
 		);
@@ -293,7 +307,10 @@ describe("uploadChecks", () => {
 						id: "run_789",
 						url: "https://cloud.test/checks/run_789",
 						uploads: [
-							{ check: "lint", uploadUrl: "https://blob.test/put/lint" },
+							{
+								attachmentKey: "lint",
+								uploadUrl: "https://blob.test/put/lint",
+							},
 						],
 					}),
 				);
@@ -335,7 +352,7 @@ describe("uploadChecks", () => {
 		);
 	});
 
-	test("warns about expired login on 401 from checks.create", async () => {
+	test("throws unauthenticated on 401 from checks.create", async () => {
 		const fetchImpl: FetchLike = async () =>
 			jsonResponse(
 				{
@@ -350,17 +367,16 @@ describe("uploadChecks", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadChecks(baseParams, {
-			apiUrl: "https://cloud.test",
-			resolveToken: async () => ({ token: "expired_tok", source: "store" }),
-			fetchImpl,
-			stdout,
-			stderr,
-		});
+		await expect(
+			uploadChecks(baseParams, {
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => ({ token: "expired_tok", source: "store" }),
+				fetchImpl,
+				stdout,
+				stderr,
+			}),
+		).rejects.toMatchObject({ code: "unauthenticated" });
 
 		expect(stdout).not.toHaveBeenCalled();
-		expect(stderr).toHaveBeenCalledWith(
-			"warning: lapdog login expired; run lapdog auth login to upload logs",
-		);
 	});
 });

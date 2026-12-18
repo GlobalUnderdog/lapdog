@@ -1,7 +1,11 @@
-import { type CheckOutcome, outcomeLabel } from "./outcomes.js";
+import type { ScreenStatus, Variant } from "./records.js";
 export const LAPDOG_COMMENT_MARKER = "<!-- lapdog -->";
 
 export const MAX_COMMENT_CHARS = 65_000;
+
+function capitalize(value: string): string {
+	return value.charAt(0).toUpperCase() + value.slice(1);
+}
 
 export type CommentCheck = {
 	context: string;
@@ -13,8 +17,8 @@ export type CommentCheck = {
 export type CommentScreenStory = {
 	title: string;
 	name: string;
-	status: "Changed" | "Added" | "Removed";
-	images: Array<{ label: string; url: string }>;
+	status: ScreenStatus;
+	images: Array<{ variant: Variant; url: string }>;
 };
 
 export type CommentScreens = {
@@ -103,10 +107,10 @@ function renderScreensSection(screens: CommentScreens): string {
 	}
 	for (const { title, name, status, images } of screens.stories) {
 		const label = name ? `${title} — ${name}` : title;
-		const heading = `#### ${label} (${status})`;
+		const heading = `#### ${label} (${capitalize(status)})`;
 		const rendered = images.map(
-			({ url, label: imgLabel }) =>
-				`[![${imgLabel === "Diff" ? "Changes highlighted in green" : imgLabel}](${url})](${url})`,
+			({ url, variant }) =>
+				`[![${variant === "diff" ? "Changes highlighted in green" : capitalize(variant)}](${url})](${url})`,
 		);
 		const [first, second, overlay] = rendered;
 		if (!overlay) {
@@ -202,58 +206,4 @@ export function renderEmojiComment(
 		footer,
 	];
 	return sections.join("\n\n");
-}
-
-export type ShareBadgeRecord =
-	| {
-			kind: "check";
-			name: string;
-			runId: string;
-			outcome: CheckOutcome;
-	  }
-	| {
-			kind: "screens";
-			id: string;
-			changedCount: number;
-	  };
-
-export function renderShareMarkdown({
-	shareUrl,
-	repo,
-	commit,
-	records,
-	notRun,
-}: {
-	shareUrl: string;
-	repo: string;
-	commit: string;
-	records: ShareBadgeRecord[];
-	notRun?: CommentNotRun[];
-}): string {
-	const sha7 = commit.slice(0, 7);
-	const base = shareUrl.replace(/\/+$/, "");
-	const badges = records.map((record) => {
-		if (record.kind === "check") {
-			const outcome = outcomeLabel(record.outcome.status);
-			const alt = `${record.name} ${outcome} on ${repo} ${sha7}`;
-			const img = `${base}/b/c~${record.runId}~${record.name}.svg`;
-			const link = `${base}#${record.name}`;
-			return `[![${alt}](${img})](${link})`;
-		}
-		const outcome =
-			record.changedCount > 0 ? `${record.changedCount} changed` : "no changes";
-		const alt = `screens ${outcome} on ${repo} ${sha7}`;
-		const img = `${base}/b/s~${record.id}.svg`;
-		const link = `${base}#screens`;
-		return `[![${alt}](${img})](${link})`;
-	});
-	const notRunLines = (notRun ?? []).map(
-		(entry) => `not run: ${entry.job} (${entry.reason})`,
-	);
-	return [
-		`### lapdog · \`${sha7}\` · ran on the contributor's machine, not your CI`,
-		...(badges.length > 0 ? [badges.join("\n")] : []),
-		...(notRunLines.length > 0 ? [notRunLines.join("\n")] : []),
-		`Logs and the exact commands: ${base}`,
-	].join("\n\n");
 }

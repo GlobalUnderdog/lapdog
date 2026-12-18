@@ -1,6 +1,6 @@
 import { type Command, InvalidArgumentError } from "commander";
-import { CHECK_NAME_PATTERN } from "../cloud/contract.js";
 import { UsageError } from "../core/command.js";
+import { CheckNameSchema } from "../core/records.js";
 import { errorMessage } from "../lib/clis/process.js";
 import { invoke } from "../lib/invoke.js";
 import { runPorts } from "../lib/ports.js";
@@ -45,7 +45,7 @@ export function configureRun(command: Command) {
 						if (!options.name && argv.length === 0)
 							throw new UsageError("--name is required without a command");
 						const name = options.name ?? defaultName(argv);
-						if (!CHECK_NAME_PATTERN.test(name))
+						if (!CheckNameSchema.safeParse(name).success)
 							throw new UsageError("invalid run name");
 						const result = await run(await runPorts(ports), name, argv, {
 							...options,

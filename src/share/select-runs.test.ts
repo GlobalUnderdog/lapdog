@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import type { RunRecord } from "../core/run-record.js";
-import { formatUploadSummary, selectRunsToUpload } from "./select-runs.js";
+import type { RunRecord } from "../core/records.js";
+import { selectRunsToUpload } from "../core/sync.js";
+import { formatUploadSummary } from "./select-runs.js";
 
 const SHA = "a".repeat(40);
 const SHA256 = "b".repeat(64);
@@ -30,11 +31,7 @@ describe("selectRunsToUpload", () => {
 		const newer = makeCandidate("22222", "migrate", "2026-12-16T10:00:00.000Z");
 		const other = makeCandidate("33333", "bench", "2026-12-16T08:00:00.000Z");
 
-		const { selected, skippedSha256 } = selectRunsToUpload(
-			[older, newer, other],
-			[],
-		);
-		expect(skippedSha256).toEqual([]);
+		const selected = selectRunsToUpload([older, newer, other], []);
 		expect(selected.map((r) => ({ name: r.record.name, id: r.id }))).toEqual([
 			{ name: "bench", id: "33333" },
 			{ name: "migrate", id: "22222" },
@@ -45,7 +42,7 @@ describe("selectRunsToUpload", () => {
 		const older = makeCandidate("11111", "migrate", "2026-12-16T09:00:00.000Z");
 		const newer = makeCandidate("22222", "migrate", "2026-12-16T10:00:00.000Z");
 
-		const { selected } = selectRunsToUpload(
+		const selected = selectRunsToUpload(
 			[older, newer],
 			[{ name: "migrate", localId: "22222" }],
 		);
@@ -56,23 +53,22 @@ describe("selectRunsToUpload", () => {
 		const older = makeCandidate("11111", "migrate", "2026-12-16T09:00:00.000Z");
 		const newer = makeCandidate("22222", "migrate", "2026-12-16T10:00:00.000Z");
 
-		const { selected } = selectRunsToUpload(
+		const selected = selectRunsToUpload(
 			[older, newer],
 			[{ name: "migrate", localId: "11111" }],
 		);
 		expect(selected.map((r) => r.id)).toEqual(["22222"]);
 	});
 
-	test("separates 64-character SHA-256 records as skipped", () => {
+	test("includes 64-character SHA-256 records", () => {
 		const sha256Run = makeCandidate(
 			"44444",
 			"migrate",
 			"2026-12-16T10:00:00.000Z",
 			SHA256,
 		);
-		const { selected, skippedSha256 } = selectRunsToUpload([sha256Run], []);
-		expect(selected).toEqual([]);
-		expect(skippedSha256.map((r) => r.id)).toEqual(["44444"]);
+		const selected = selectRunsToUpload([sha256Run], []);
+		expect(selected.map((r) => r.id)).toEqual(["44444"]);
 	});
 });
 

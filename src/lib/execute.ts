@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_LOG_BYTES } from "../cloud/contract.js";
+import { MAX_LOG_BYTES } from "../core/records.js";
 import { spawnTracked } from "./clis/process.js";
 import { collect } from "./collect.js";
 

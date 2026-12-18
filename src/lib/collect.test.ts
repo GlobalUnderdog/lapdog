@@ -8,8 +8,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { MAX_LOG_BYTES } from "../cloud/contract.js";
 import { MAX_RECORD_BYTES } from "../core/attachment.js";
+import { MAX_LOG_BYTES } from "../core/records.js";
 import { collect } from "./collect.js";
 
 test("collects regular files by extension and skips logs and files over budget", () => {

@@ -9,10 +9,10 @@ test("lists stored stories and renders only durable GitHub image links", async (
 		id: "button",
 		title: "Button",
 		name: "Primary",
-		status: "Changed" as const,
+		status: "changed" as const,
 		images: [
-			{ label: "Before", file: "before.png" },
-			{ label: "After", file: "after.png", githubUrl },
+			{ variant: "before" as const, file: "before.png" },
+			{ variant: "after" as const, file: "after.png", githubUrl },
 		],
 	};
 	const body = await buildPrComment(sha, {
@@ -27,8 +27,7 @@ test("lists stored stories and renders only durable GitHub image links", async (
 				results: [story, { ...story, id: "link", title: "Link", images: [] }],
 			},
 		}),
-		readCheckLog: vi.fn(),
-		readRunLog: vi.fn(),
+		readLog: vi.fn(),
 	});
 	expect(body).toContain(`[Interactive compare view](${url})`);
 	expect(body).toContain(`[![After](${githubUrl})](${githubUrl})`);

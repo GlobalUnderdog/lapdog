@@ -8,7 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import type { RunRecord } from "../core/run-record.js";
+import type { RunRecord } from "../core/records.js";
 import { openDatabase } from "./local-db/open.js";
 import {
 	artifact,
@@ -137,10 +137,10 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 				id: "btn",
 				title: "Button",
 				name: "Primary",
-				status: "Changed",
+				status: "changed",
 				images: [
 					{
-						label: "Diff",
+						variant: "diff",
 						file: "btn-diff.png",
 						githubUrl: "https://github.com/user-attachments/assets/abc",
 					},
@@ -172,7 +172,7 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 	});
 	expect(commit.screens?.results[0].images).toEqual([
 		{
-			label: "Diff",
+			variant: "diff",
 			file: "btn-diff.png",
 			githubUrl: "https://github.com/user-attachments/assets/abc",
 		},
@@ -180,12 +180,22 @@ test("writes and reads checks, logs, not-run entries, runs, and screens via read
 	const out = commit.screens?.outDir;
 	if (!out) throw new Error("missing screen directory");
 	expect(readFileSync(join(out, "btn-diff.png"), "utf8")).toBe("png-bytes");
-	expect(await store.readCheckLog(sha1, "ci.yml/test")).toBe("boom\n");
-	expect(await store.readRunLog(sha1, runRes.id)).toBe("migrated ok\n");
-	expect(await store.readRunLog(sha2, runRes.id)).toBeUndefined();
+	expect(
+		(await store.readLog({ kind: "check", commit: sha1, name: "ci.yml/test" }))
+			?.content,
+	).toBe("boom\n");
+	expect(
+		(await store.readLog({ kind: "run", commit: sha1, id: runRes.id }))
+			?.content,
+	).toBe("migrated ok\n");
+	expect(
+		await store.readLog({ kind: "run", commit: sha2, id: runRes.id }),
+	).toBeUndefined();
 	if (!runRes.localPath) throw new Error("missing run log path");
 	rmSync(runRes.localPath);
-	expect(await store.readRunLog(sha1, runRes.id)).toBeUndefined();
+	expect(
+		await store.readLog({ kind: "run", commit: sha1, id: runRes.id }),
+	).toBeUndefined();
 	expect((await store.listRuns(sha1))[0].hasLog).toBe(false);
 });
 
@@ -209,8 +219,13 @@ test("worktrees keep history and select the latest result per check and workflow
 		logs: [{ name: "ci.yml/unit", log: "failed" }],
 		notRun: { workflowFile: "ci.yml", entries: [entry] },
 	});
-	const oldPath = await b.checkLogPath(sha1, "ci.yml/unit");
-	expect(await b.readCheckLog(sha1, "ci.yml/unit")).toBe("failed");
+	const oldLog = await b.readLog({
+		kind: "check",
+		commit: sha1,
+		name: "ci.yml/unit",
+	});
+	expect(oldLog?.content).toBe("failed");
+	const oldPath = oldLog?.localPath;
 	await b.writeChecks({
 		sha: sha1,
 		checks: [],
@@ -233,18 +248,29 @@ test("worktrees keep history and select the latest result per check and workflow
 		],
 		notRun: [{ ...entry, job: "other" }],
 	});
-	expect(await a.readCheckLog(sha1, "ci.yml/unit")).toBe("ok");
+	const latestLog = await a.readLog({
+		kind: "check",
+		commit: sha1,
+		name: "ci.yml/unit",
+	});
+	expect(latestLog?.content).toBe("ok");
 	expect(
-		await a.readCheckLog(sha1.slice(0, 7) + "b".repeat(33), "ci.yml/unit"),
+		await a.readLog({
+			kind: "check",
+			commit: sha1.slice(0, 7) + "b".repeat(33),
+			name: "ci.yml/unit",
+		}),
 	).toBeUndefined();
 	const db = await openDatabase(join(commonDir, "lapdog"));
 	expect(await db.select().from(checkResult)).toHaveLength(3);
 	expect(await db.select().from(artifact)).toHaveLength(2);
-	const path = await a.checkLogPath(sha1, "ci.yml/unit");
+	const path = latestLog?.localPath;
 	if (!(path && oldPath)) throw new Error("missing paths");
 	expect(path).not.toBe(oldPath);
 	rmSync(path);
-	expect(await a.readCheckLog(sha1, "ci.yml/unit")).toBeUndefined();
+	expect(
+		await a.readLog({ kind: "check", commit: sha1, name: "ci.yml/unit" }),
+	).toBeUndefined();
 	await db.$client.execute("update check_result set outcome='{}'");
 	await expect(a.listChecks(sha1)).rejects.toThrow();
 	db.$client.close();

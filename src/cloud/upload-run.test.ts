@@ -1,9 +1,9 @@
 vi.mock("../lib/clis/gh.js", () => ({ isPublic: async () => true }));
 
 import { describe, expect, test, vi } from "vitest";
-import type { RunRecord } from "../core/run-record.js";
+import type { RunRecord } from "../core/records.js";
 import type { FetchLike } from "../lib/auth-client.js";
-import { SHA256_SKIP_WARNING, uploadRun } from "./upload-run.js";
+import { uploadRun } from "./upload.js";
 
 const SHA = "a".repeat(40);
 const SHA256 = "b".repeat(64);
@@ -36,18 +36,20 @@ const baseParams = {
 };
 
 describe("uploadRun", () => {
-	test("sends nothing when there is no token", async () => {
+	test("throws not_authenticated when there is no token", async () => {
 		const fetchImpl = vi.fn<FetchLike>();
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(baseParams, {
-			apiUrl: "https://cloud.test",
-			resolveToken: async () => null,
-			fetchImpl,
-			stdout,
-			stderr,
-		});
+		await expect(
+			uploadRun(baseParams, {
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => null,
+				fetchImpl,
+				stdout,
+				stderr,
+			}),
+		).rejects.toMatchObject({ code: "not_authenticated" });
 
 		expect(fetchImpl).not.toHaveBeenCalled();
 		expect(stdout).not.toHaveBeenCalled();
@@ -77,12 +79,34 @@ describe("uploadRun", () => {
 		expect(stderr).not.toHaveBeenCalled();
 	});
 
-	test("skips 64-character SHA-256 commits with a warning", async () => {
-		const fetchImpl = vi.fn<FetchLike>();
+	test("uploads 64-character SHA-256 commits cleanly", async () => {
+		const calls: string[] = [];
+		const fetchImpl: FetchLike = (input, init) => {
+			const req = input instanceof Request ? input : new Request(input, init);
+			calls.push(`${req.method} ${req.url}`);
+			if (req.url === "https://cloud.test/api/v1/runs") {
+				return Promise.resolve(
+					jsonResponse({
+						id: "run_sha256",
+						url: "https://cloud.test/workspace/ws-1/runs/run_sha256",
+						uploads: [
+							{
+								attachmentKey: "output.log",
+								uploadUrl: "https://blob.test/put/migrate",
+							},
+						],
+					}),
+				);
+			}
+			if (req.url === "https://blob.test/put/migrate") {
+				return Promise.resolve(new Response(null, { status: 200 }));
+			}
+			return Promise.resolve(jsonResponse({ missing: [] }));
+		};
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(
+		const result = await uploadRun(
 			{ ...baseParams, record: { ...baseRecord, commit: SHA256 } },
 			{
 				apiUrl: "https://cloud.test",
@@ -93,9 +117,12 @@ describe("uploadRun", () => {
 			},
 		);
 
-		expect(fetchImpl).not.toHaveBeenCalled();
-		expect(stdout).not.toHaveBeenCalled();
-		expect(stderr).toHaveBeenCalledWith(SHA256_SKIP_WARNING);
+		expect(result).toEqual({
+			id: "run_sha256",
+			url: "https://cloud.test/workspace/ws-1/runs/run_sha256",
+		});
+		expect(calls).toHaveLength(3);
+		expect(stderr).not.toHaveBeenCalled();
 	});
 
 	test("creates run, PUTs log without auth, finalizes, and prints URL", async () => {
@@ -124,14 +151,19 @@ describe("uploadRun", () => {
 				return jsonResponse({
 					id: "k3x9q2mf7a",
 					url: "https://cloud.test/workspace/ws-1/runs/k3x9q2mf7a",
-					uploadUrl: "https://blob.test/put/migrate",
+					uploads: [
+						{
+							attachmentKey: "output.log",
+							uploadUrl: "https://blob.test/put/migrate",
+						},
+					],
 				});
 			}
 			if (url === "https://blob.test/put/migrate") {
 				return new Response(null, { status: 200 });
 			}
 			if (url === "https://cloud.test/api/v1/runs/k3x9q2mf7a/finalize") {
-				return jsonResponse({ missing: false });
+				return jsonResponse({ missing: [] });
 			}
 			return new Response("unexpected", { status: 500 });
 		};
@@ -186,7 +218,7 @@ describe("uploadRun", () => {
 		);
 	});
 
-	test("still calls finalize and warns when PUT fails", async () => {
+	test("still calls finalize and throws partial_upload when PUT fails", async () => {
 		let finalized = false;
 		const fetchImpl: FetchLike = (input, init) => {
 			const req = input instanceof Request ? input : new Request(input, init);
@@ -195,7 +227,12 @@ describe("uploadRun", () => {
 					jsonResponse({
 						id: "run_fail_put",
 						url: "https://cloud.test/workspace/ws-1/runs/run_fail_put",
-						uploadUrl: "https://blob.test/put/migrate",
+						uploads: [
+							{
+								attachmentKey: "output.log",
+								uploadUrl: "https://blob.test/put/migrate",
+							},
+						],
 					}),
 				);
 			}
@@ -204,7 +241,7 @@ describe("uploadRun", () => {
 			}
 			if (req.url === "https://cloud.test/api/v1/runs/run_fail_put/finalize") {
 				finalized = true;
-				return Promise.resolve(jsonResponse({ missing: true }));
+				return Promise.resolve(jsonResponse({ missing: ["output.log"] }));
 			}
 			return Promise.resolve(new Response("unexpected", { status: 500 }));
 		};
@@ -212,18 +249,24 @@ describe("uploadRun", () => {
 		const stdout = vi.fn();
 		const stderr = vi.fn();
 
-		await uploadRun(baseParams, {
-			apiUrl: "https://cloud.test",
-			resolveToken: async () => ({ token: "tok_secret", source: "store" }),
-			fetchImpl,
-			stdout,
-			stderr,
+		await expect(
+			uploadRun(baseParams, {
+				apiUrl: "https://cloud.test",
+				resolveToken: async () => ({ token: "tok_secret", source: "store" }),
+				fetchImpl,
+				stdout,
+				stderr,
+			}),
+		).rejects.toMatchObject({
+			code: "partial_upload",
+			recordId: "run_fail_put",
+			recordUrl: "https://cloud.test/workspace/ws-1/runs/run_fail_put",
+			missing: ["output.log"],
+			message:
+				"could not upload log for migrate; it is in .git/lapdog/attachments/run/4ab31c2def/output.log",
 		});
 
 		expect(finalized).toBe(true);
-		expect(stderr).toHaveBeenCalledWith(
-			"warning: could not upload log for migrate; it is in .git/lapdog/attachments/run/4ab31c2def/output.log",
-		);
 		expect(stdout).toHaveBeenCalledWith(
 			"uploaded log: https://cloud.test/workspace/ws-1/runs/run_fail_put",
 		);
@@ -237,7 +280,12 @@ describe("uploadRun", () => {
 					jsonResponse({
 						id: "run_exists",
 						url: "https://cloud.test/workspace/ws-1/runs/run_exists",
-						uploadUrl: "https://blob.test/put/migrate",
+						uploads: [
+							{
+								attachmentKey: "output.log",
+								uploadUrl: "https://blob.test/put/migrate",
+							},
+						],
 					}),
 				);
 			}
@@ -249,7 +297,7 @@ describe("uploadRun", () => {
 				);
 			}
 			if (req.url === "https://cloud.test/api/v1/runs/run_exists/finalize") {
-				return Promise.resolve(jsonResponse({ missing: false }));
+				return Promise.resolve(jsonResponse({ missing: [] }));
 			}
 			return Promise.resolve(new Response("unexpected", { status: 500 }));
 		};
@@ -263,7 +311,7 @@ describe("uploadRun", () => {
 			fetchImpl,
 			stdout,
 			stderr,
-			strict: true,
+			requireApp: false,
 		});
 
 		expect(stderr).not.toHaveBeenCalled();

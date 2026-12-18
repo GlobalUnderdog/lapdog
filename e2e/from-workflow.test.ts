@@ -268,9 +268,15 @@ describe("lapdog checks --from-workflow (fake act)", () => {
 		);
 
 		const store = await createLocalStore(fx.repo);
-		expect(await store.readCheckLog(fx.sha, "ci.yml/lint")).toContain(
-			"lint succeeded",
-		);
+		expect(
+			(
+				await store.readLog({
+					kind: "check",
+					commit: fx.sha,
+					name: "ci.yml/lint",
+				})
+			)?.content,
+		).toContain("lint succeeded");
 		expect((await store.listChecks(fx.sha)).notRun).toEqual([
 			{ job: "ci.yml/e2e", reason: "needs secret DATABASE_URL" },
 			{ job: "ci.yml/macos-test", reason: "runs-on macos-latest" },

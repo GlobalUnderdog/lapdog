@@ -310,6 +310,7 @@
 				"src/checks/**",
 				"src/screens/**",
 				"src/run/**",
+				"src/share/**",
 				"src/init/**",
 				"src/summary/**"
 			],

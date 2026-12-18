@@ -22,8 +22,8 @@ function commentScreens(s: StoredScreens): CommentScreens {
 			title,
 			name,
 			status,
-			images: images.flatMap(({ label, githubUrl }) =>
-				githubUrl ? [{ label, url: githubUrl }] : [],
+			images: images.flatMap(({ variant, githubUrl }) =>
+				githubUrl ? [{ variant, url: githubUrl }] : [],
 			),
 		})),
 	};
@@ -32,28 +32,34 @@ function commentScreens(s: StoredScreens): CommentScreens {
 export function commitChecks(
 	sha: string,
 	records: CommitRecords,
-	store: Pick<Store, "readCheckLog" | "readRunLog">,
+	store: Pick<Store, "readLog">,
 ): Promise<CommentCheck[]> {
 	return Promise.all([
 		...records.checks.map(async (c) => ({
 			...checkStatus(c.name, c.outcome),
 			log:
 				c.outcome.status !== "passed" && c.outcome.status !== "path-skipped"
-					? await store.readCheckLog(sha, c.name).catch(() => undefined)
+					? await store
+							.readLog({ kind: "check", commit: sha, name: c.name })
+							.then((entry) => entry?.content)
+							.catch(() => undefined)
 					: undefined,
 		})),
 		...records.runs.map(async (r) => ({
 			...runResultPost(r.record),
 			log:
 				r.hasLog && r.record.outcome !== "passed"
-					? await store.readRunLog(sha, r.id).catch(() => undefined)
+					? await store
+							.readLog({ kind: "run", commit: sha, id: r.id })
+							.then((entry) => entry?.content)
+							.catch(() => undefined)
 					: undefined,
 		})),
 	]);
 }
 export async function buildPrComment(
 	sha: string,
-	store: Pick<Store, "readCommit" | "readCheckLog" | "readRunLog">,
+	store: Pick<Store, "readCommit" | "readLog">,
 ): Promise<string> {
 	const records = await store.readCommit(sha);
 	const checks = await commitChecks(sha, records, store);
